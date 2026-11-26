@@ -1,7 +1,7 @@
 """
-Minhas Finanças - Módulo de Relatórios e Exportação
-Geração de Fatura de Cartão em PDF, Relatório Mensal em PDF e Planilha XLSX.
-Estilização profissional, formatação em R$, totais com fórmulas e rodapés 'Página X de Y'.
+Finanças Pessoais Abertas - Módulo de Relatórios e Exportação
+Geração de Fatura em PDF, Relatório Mensal em PDF e Planilha XLSX.
+Estilização profissional, formatação monetária configurável, totais com fórmulas e rodapés 'Página X de Y'.
 """
 
 import io
@@ -45,7 +45,7 @@ class NumberedCanvas(canvas.Canvas):
         self.setFont('Helvetica', 8)
         self.setFillColor(colors.HexColor('#64748b'))
         # Rodapé
-        self.drawString(36, 22, "Minhas Finanças — Controle Financeiro Pessoal")
+        self.drawString(36, 22, "Finanças Pessoais Abertas — Controle Financeiro Pessoal")
         self.drawRightString(A4[0] - 36, 22, f"Página {self._pageNumber} de {page_count}")
         # Linha fina no rodapé
         self.setStrokeColor(colors.HexColor('#e2e8f0'))
@@ -54,9 +54,24 @@ class NumberedCanvas(canvas.Canvas):
         self.restoreState()
 
 
-def format_money_br(val):
-    """Formata valor em Real Brasileiro R$ 1.234,56."""
-    return f"R$ {val:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.')
+CURRENCY_SYMBOLS = {'BRL': 'R$', 'USD': '$', 'EUR': '€'}
+
+
+def get_currency_symbol(conn):
+    """Retorna o símbolo da moeda configurada no banco (BRL -> R$, USD -> $, EUR -> €)."""
+    try:
+        c = conn.cursor()
+        c.execute("SELECT value FROM config WHERE key = 'moeda'")
+        row = c.fetchone()
+        code = (row['value'] if row else 'BRL').strip().upper()
+        return CURRENCY_SYMBOLS.get(code, 'R$')
+    except Exception:
+        return 'R$'
+
+
+def format_money_br(val, symbol='R$'):
+    """Formata valor monetário usando o símbolo configurado (ex: R$ 1.234,56)."""
+    return f"{symbol} {val:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.')
 
 
 def format_date_br(dt_str):
@@ -133,6 +148,8 @@ def generate_fatura_pdf(conn, card_id, mes_ref=None, data_ini=None, data_fim=Non
     Retorna (pdf_bytes, total_fatura).
     """
     expenses = get_card_expenses(conn, card_id, mes_ref, data_ini, data_fim)
+    symbol = get_currency_symbol(conn)
+    fmt = lambda v: format_money_br(v, symbol)
 
     # Buscar nome do cartão e dia de fechamento
     c = conn.cursor()
@@ -252,7 +269,7 @@ def generate_fatura_pdf(conn, card_id, mes_ref=None, data_ini=None, data_fim=Non
             Paragraph(f"<font size=10 color='#64748b'><b>{len(expenses)}</b> lançamentos</font>", ParagraphStyle('R', parent=styles['Normal'], alignment=2))
         ],
         [
-            Paragraph(f"<font size=20 color='#0f172a'><b>{format_money_br(total_fatura)}</b></font>", styles['Normal']),
+            Paragraph(f"<font size=20 color='#0f172a'><b>{fmt(total_fatura)}</b></font>", styles['Normal']),
             Paragraph(f"<font size=8 color='#059669'>✓ Pronto para conferência</font>", ParagraphStyle('R2', parent=styles['Normal'], alignment=2))
         ]
     ]
@@ -286,7 +303,7 @@ def generate_fatura_pdf(conn, card_id, mes_ref=None, data_ini=None, data_fim=Non
             Paragraph("-", td_style),
             Paragraph("-", td_style),
             Paragraph("-", td_style),
-            Paragraph(format_money_br(0.0), td_right_style)
+            Paragraph(fmt(0.0), td_right_style)
         ])
     else:
         for r in expenses:
@@ -296,7 +313,7 @@ def generate_fatura_pdf(conn, card_id, mes_ref=None, data_ini=None, data_fim=Non
             desc_txt = r['descricao'] or '-'
             desc_p = Paragraph(desc_txt, td_style)
             parc_p = Paragraph(parse_installment_info(r), td_style)
-            val_p = Paragraph(format_money_br(r['valor']), td_right_style)
+            val_p = Paragraph(fmt(r['valor']), td_right_style)
             table_data.append([dt_p, cat_p, desc_p, parc_p, val_p])
 
     # Linha Total da Tabela (deve bater rigorosamente com o destaque)
@@ -305,7 +322,7 @@ def generate_fatura_pdf(conn, card_id, mes_ref=None, data_ini=None, data_fim=Non
         Paragraph("", td_style),
         Paragraph("", td_style),
         Paragraph(f"<b>{len(expenses)} itens</b>", ParagraphStyle('TGI', parent=td_style, fontName='Helvetica-Bold')),
-        Paragraph(f"<b>{format_money_br(total_fatura)}</b>", ParagraphStyle('TGV', parent=td_right_style, fontName='Helvetica-Bold', fontSize=9))
+        Paragraph(f"<b>{fmt(total_fatura)}</b>", ParagraphStyle('TGV', parent=td_right_style, fontName='Helvetica-Bold', fontSize=9))
     ])
 
     # Largura total disponível: 595.27 - 72 = 523.27
@@ -345,13 +362,13 @@ def generate_fatura_pdf(conn, card_id, mes_ref=None, data_ini=None, data_fim=Non
             Paragraph(cat_nome, td_style),
             Paragraph(str(info['qtd']), ParagraphStyle('TC', parent=td_style, alignment=1)),
             Paragraph(f"{pct:.1f}%", ParagraphStyle('TC2', parent=td_style, alignment=1)),
-            Paragraph(format_money_br(info['total']), td_right_style)
+            Paragraph(fmt(info['total']), td_right_style)
         ])
     cat_table_data.append([
         Paragraph("<b>Total das Categorias</b>", ParagraphStyle('CTG', parent=td_style, fontName='Helvetica-Bold')),
         Paragraph(f"<b>{len(expenses)}</b>", ParagraphStyle('CTGC', parent=td_style, fontName='Helvetica-Bold', alignment=1)),
         Paragraph("<b>100.0%</b>", ParagraphStyle('CTGP', parent=td_style, fontName='Helvetica-Bold', alignment=1)),
-        Paragraph(f"<b>{format_money_br(total_fatura)}</b>", ParagraphStyle('CTGV', parent=td_right_style, fontName='Helvetica-Bold'))
+        Paragraph(f"<b>{fmt(total_fatura)}</b>", ParagraphStyle('CTGV', parent=td_right_style, fontName='Helvetica-Bold'))
     ])
 
     cat_t = Table(cat_table_data, colWidths=[200, 60, 80, 183])
@@ -404,6 +421,8 @@ def generate_mes_pdf(conn, mes_ref):
     """
     expenses = get_month_expenses_all(conn, mes_ref)
     total_mes = round(sum(r['valor'] for r in expenses), 2)
+    symbol = get_currency_symbol(conn)
+    fmt = lambda v: format_money_br(v, symbol)
 
     parts = mes_ref.split('-')
     meses_pt = {'01':'Janeiro','02':'Fevereiro','03':'Março','04':'Abril','05':'Maio','06':'Junho',
@@ -508,7 +527,7 @@ def generate_mes_pdf(conn, mes_ref):
             Paragraph(f"<font size=10 color='#64748b'><b>{len(expenses)}</b> lançamentos no mês</font>", ParagraphStyle('R', parent=styles['Normal'], alignment=2))
         ],
         [
-            Paragraph(f"<font size=20 color='#0f172a'><b>{format_money_br(total_mes)}</b></font>", styles['Normal']),
+            Paragraph(f"<font size=20 color='#0f172a'><b>{fmt(total_mes)}</b></font>", styles['Normal']),
             Paragraph(f"<font size=8 color='#059669'>Todos os cartões e despesas</font>", ParagraphStyle('R2', parent=styles['Normal'], alignment=2))
         ]
     ]
@@ -536,7 +555,7 @@ def generate_mes_pdf(conn, mes_ref):
         cat_rows.append([
             Paragraph(c_nome, td_style),
             Paragraph(str(c_info['qtd']), ParagraphStyle('TC', parent=td_style, alignment=1)),
-            Paragraph(format_money_br(c_info['total']), td_right_style)
+            Paragraph(fmt(c_info['total']), td_right_style)
         ])
     t_cat = Table(cat_rows, colWidths=[140, 35, 75])
     t_cat_style = [
@@ -557,7 +576,7 @@ def generate_mes_pdf(conn, mes_ref):
         card_rows.append([
             Paragraph(crt_nome, td_style),
             Paragraph(str(crt_info['qtd']), ParagraphStyle('TC', parent=td_style, alignment=1)),
-            Paragraph(format_money_br(crt_info['total']), td_right_style)
+            Paragraph(fmt(crt_info['total']), td_right_style)
         ])
     t_card = Table(card_rows, colWidths=[140, 35, 75])
     t_card_style = [
@@ -596,7 +615,7 @@ def generate_mes_pdf(conn, mes_ref):
         crt_p = Paragraph(r['cartao_nome'], td_style)
         desc_p = Paragraph(r['descricao'] or '-', td_style)
         parc_p = Paragraph(parse_installment_info(r), td_style)
-        val_p = Paragraph(format_money_br(r['valor']), td_right_style)
+        val_p = Paragraph(fmt(r['valor']), td_right_style)
         table_data.append([dt_p, cat_p, crt_p, desc_p, parc_p, val_p])
 
     table_data.append([
@@ -605,7 +624,7 @@ def generate_mes_pdf(conn, mes_ref):
         Paragraph("", td_style),
         Paragraph("", td_style),
         Paragraph(f"<b>{len(expenses)} itens</b>", ParagraphStyle('TGI', parent=td_style, fontName='Helvetica-Bold')),
-        Paragraph(f"<b>{format_money_br(total_mes)}</b>", ParagraphStyle('TGV', parent=td_right_style, fontName='Helvetica-Bold', fontSize=9))
+        Paragraph(f"<b>{fmt(total_mes)}</b>", ParagraphStyle('TGV', parent=td_right_style, fontName='Helvetica-Bold', fontSize=9))
     ])
 
     col_widths = [60, 75, 80, 175, 55, 78]
@@ -639,6 +658,8 @@ def generate_mes_xlsx(conn, mes_ref):
     """
     expenses = get_month_expenses_all(conn, mes_ref)
     total_mes = round(sum(r['valor'] for r in expenses), 2)
+    symbol = get_currency_symbol(conn)
+    fmt = lambda v: format_money_br(v, symbol)
 
     # Buscar dados de renda fixa e limite do mês
     c = conn.cursor()
@@ -659,7 +680,8 @@ def generate_mes_xlsx(conn, mes_ref):
         bottom=Side(style='thin', color='E2E8F0')
     )
     fill_total = PatternFill(start_color='E2E8F0', end_color='E2E8F0', fill_type='solid')
-    money_format = '"R$" #,##0.00'
+    symbol = get_currency_symbol(conn)
+    money_format = f'"{symbol}" #,##0.00'
 
     # ─────────────────────────────────────────────────────────────
     # ABA 1: RESUMO
@@ -668,7 +690,7 @@ def generate_mes_xlsx(conn, mes_ref):
     ws_resumo.title = "Resumo"
     ws_resumo.views.sheetView[0].showGridLines = True
 
-    ws_resumo['A1'] = "MINHAS FINANÇAS — RESUMO DO MÊS"
+    ws_resumo['A1'] = "FINANÇAS PESSOAIS ABERTAS — RESUMO DO MÊS"
     ws_resumo['A1'].font = Font(name='Calibri', size=14, bold=True, color='0F172A')
     ws_resumo['A2'] = f"Mês de Referência: {mes_ref}  |  Gerado em: {datetime.now().strftime('%d/%m/%Y %H:%M')}"
     ws_resumo['A2'].font = Font(name='Calibri', size=10, italic=True, color='64748B')
@@ -851,6 +873,8 @@ def build_whatsapp_summary(conn, card_id, mes_ref=None, data_ini=None, data_fim=
     Cartão, período, total a pagar e quebra por categoria.
     """
     expenses = get_card_expenses(conn, card_id, mes_ref, data_ini, data_fim)
+    symbol = get_currency_symbol(conn)
+    fmt = lambda v: format_money_br(v, symbol)
 
     c = conn.cursor()
     c.execute("SELECT nome FROM cartoes WHERE id = ?", (card_id,))
@@ -878,15 +902,18 @@ def build_whatsapp_summary(conn, card_id, mes_ref=None, data_ini=None, data_fim=
 
     cats_sorted = sorted(por_categoria.items(), key=lambda x: x[1], reverse=True)
 
+    symbol = get_currency_symbol(conn)
+    fmt = lambda v: format_money_br(v, symbol)
+
     lines = [
         f"💳 *Fatura {card_nome}*",
         f"📅 *Período:* {periodo_str}",
-        f"💰 *TOTAL A PAGAR:* {format_money_br(total)}",
+        f"💰 *TOTAL A PAGAR:* {fmt(total)}",
         "",
         "📊 *Por Categoria:*"
     ]
     for cat_nome, val in cats_sorted:
-        lines.append(f"• {cat_nome}: {format_money_br(val)}")
+        lines.append(f"• {cat_nome}: {fmt(val)}")
 
     lines.append("")
     lines.append(f"_Fatura gerada em {datetime.now().strftime('%d/%m/%Y às %H:%M')}_")

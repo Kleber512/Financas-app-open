@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#4f46e5">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Minhas Finanças">
+  <meta name="apple-mobile-web-app-title" content="Finanças Pessoais Abertas">
   <meta name="description" content="Controle financeiro pessoal completo - Webapp PWA">
   
-  <title>Minhas Finanças - Controle Mensal</title>
+  <title>Finanças Pessoais Abertas - Controle Mensal</title>
   
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
@@ -23,7 +23,7 @@
     <a href="#" class="brand" onclick="App.switchTab('planilha'); return false;">
       <div class="brand-icon">R$</div>
       <div class="brand-text">
-        <h1>Minhas Finanças</h1>
+        <h1>Finanças Pessoais Abertas</h1>
         <span id="current-month-display">Carregando...</span>
       </div>
     </a>
@@ -61,6 +61,9 @@
 
   <!-- Main Container -->
   <main class="container">
+
+    <!-- Onboarding 3-step guide (shown only while user has no data) -->
+    <div id="onboarding-guide" style="display: none; margin-bottom: 16px;"></div>
 
     <!-- Limit Alert Box (80% or overflow) -->
     <div id="limit-alert-box" style="display: none;"></div>
@@ -535,7 +538,7 @@
   <div class="modal-overlay" id="modal-login">
     <div class="modal-content" style="max-width: 420px; text-align: center;">
       <div class="brand-icon" style="width: 54px; height: 54px; font-size: 26px; margin: 0 auto 16px auto;">R$</div>
-      <h3 style="font-size: 20px; margin-bottom: 6px;">Minhas Finanças</h3>
+      <h3 style="font-size: 20px; margin-bottom: 6px;">Finanças Pessoais Abertas</h3>
       <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">
         Acesso privado e exclusivo. Digite seu e-mail e senha cadastrados:
       </p>

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Minhas Finanças - Webapp Completo de Controle Financeiro Pessoal
+Finanças Pessoais Abertas - Webapp Completo de Controle Financeiro Pessoal
 Backend HTTP Server com SQLite, API REST, Autenticação, Lembretes por E-mail e Suporte PWA.
 Execução 100% autônoma com Python 3 (sem dependências externas obrigatórias).
 """
@@ -576,7 +576,7 @@ def send_email_notification(to_email, subject, body_html):
             "User-Agent": "MinhasFinancasApp/1.0"
         }
         payload = {
-            "from": "Minhas Finanças <onboarding@resend.dev>",
+            "from": "Finanças Pessoais Abertas <onboarding@resend.dev>",
             "to": [to_email],
             "subject": subject,
             "html": body_html
@@ -602,7 +602,7 @@ def send_email_notification(to_email, subject, body_html):
         
     msg = MIMEMultipart('alternative')
     msg['Subject'] = subject
-    msg['From'] = f"Minhas Finanças <{smtp_user}>"
+    msg['From'] = f"Finanças Pessoais Abertas <{smtp_user}>"
     msg['To'] = to_email
     msg.attach(MIMEText(body_html, 'html'))
     
@@ -1648,7 +1648,7 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             html_body = f"""
             <div style="font-family: Arial, sans-serif; padding: 20px; background-color: #f3f4f6; color: #111827;">
                 <div style="max-width: 500px; margin: auto; background: white; border-radius: 8px; padding: 24px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
-                    <h2 style="color: #4f46e5; margin-top: 0;">Minhas Finanças - Lembrete de Teste</h2>
+                    <h2 style="color: #4f46e5; margin-top: 0;">Finanças Pessoais Abertas - Lembrete de Teste</h2>
                     <p>Olá! Este é um e-mail de teste confirmando que seu sistema de lembretes está <strong>100% ativo e funcionando!</strong></p>
                     <div style="background: #eef2ff; border-left: 4px solid #4f46e5; padding: 12px; margin: 16px 0; border-radius: 4px;">
                         <strong>Status:</strong> Notificações ativadas para contas fixas.<br>
@@ -1658,7 +1658,7 @@ class AppRequestHandler(BaseHTTPRequestHandler):
                 </div>
             </div>
             """
-            ok, msg = send_email_notification(dest, "Minhas Finanças - Teste de Lembrete por E-mail", html_body)
+            ok, msg = send_email_notification(dest, "Finanças Pessoais Abertas - Teste de Lembrete por E-mail", html_body)
             conn.close()
             if ok:
                 return self.send_json({'success': True, 'message': msg})
@@ -2286,11 +2286,11 @@ def background_reminder_worker():
                             <ul style="background: #fef2f2; border-left: 4px solid #ef4444; padding: 16px 24px; border-radius: 4px; line-height: 1.6;">
                                 {itens_html}
                             </ul>
-                            <p style="font-size: 13px; color: #6b7280;">Acesse o app Minhas Finanças para marcar como paga assim que quitar.</p>
+                            <p style="font-size: 13px; color: #6b7280;">Acesse o app Finanças Pessoais Abertas para marcar como paga assim que quitar.</p>
                         </div>
                     </div>
                     """
-                    ok, _ = send_email_notification(admin_email, "Minhas Finanças - Lembrete de Vencimento de Conta", email_html)
+                    ok, _ = send_email_notification(admin_email, "Finanças Pessoais Abertas - Lembrete de Vencimento de Conta", email_html)
                     if ok:
                         c.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('last_reminder_date', ?)", (today_str,))
                         conn.commit()
@@ -2465,7 +2465,7 @@ def main():
     local_ip = get_local_ip()
     server_address = (HOST, PORT)
     httpd = ThreadedHTTPServer(server_address, AppRequestHandler)
-    print(f"Servidor Minhas Finanças rodando em http://{HOST}:{PORT}")
+    print(f"Servidor Finanças Pessoais Abertas rodando em http://{HOST}:{PORT}")
     if HOST == '0.0.0.0':
         print(f"Acesso via rede local: http://{local_ip}:{PORT}")
     else:

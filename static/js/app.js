@@ -1,5 +1,5 @@
 /**
- * Minhas Finanças - Aplicação Frontend Completa
+ * Finanças Pessoais Abertas - Aplicação Frontend Completa
  */
 
 const App = {
@@ -313,7 +313,10 @@ const App = {
       titleEl.innerText = this.formatMonthLabel(data.mes_ref);
     }
 
-    // 2. Render Limit Banner
+    // 2. Render Onboarding Guide (hidden once user has payment method & transaction)
+    this.renderOnboardingGuide(data);
+
+    // 2b. Render Limit Banner
     this.renderLimitAlert(data);
 
     // 3. Render Financial Summary Cards
@@ -324,6 +327,44 @@ const App = {
 
     // 5. Render Overview tab
     this.renderResumoTab(data);
+  },
+
+  renderOnboardingGuide(data) {
+    const box = document.getElementById('onboarding-guide');
+    if (!box) return;
+
+    const hasCards = (this.state.cards || []).some(c => c.ativo !== 0);
+    const hasLancamentos = (data.por_categoria || []).some(g => g.itens && g.itens.length > 0);
+
+    if (hasCards && hasLancamentos) {
+      box.style.display = 'none';
+      box.innerHTML = '';
+      return;
+    }
+
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div class="chart-card" style="border: 1px solid rgba(99, 102, 241, 0.45); background: rgba(30, 41, 59, 0.7);">
+        <div class="chart-card-title" style="margin-bottom: 10px;">👋 Primeiros Passos</div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px;">
+          <div style="background: rgba(15, 23, 42, 0.5); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+            <div style="font-weight: 700; margin-bottom: 4px;">${hasCards ? '✅' : '1.'} Forma de Pagamento</div>
+            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">Adicione seu cartão, débito, Pix ou dinheiro.</div>
+            <button class="btn btn-outline btn-sm" onclick="App.switchTab('ajustes')">Ir para Ajustes</button>
+          </div>
+          <div style="background: rgba(15, 23, 42, 0.5); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+            <div style="font-weight: 700; margin-bottom: 4px;">2. Conferir Categorias</div>
+            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">Veja as categorias padrão abaixo ou crie novas.</div>
+            <button class="btn btn-outline btn-sm" onclick="App.openNewCategoryModal()">+ Nova Categoria</button>
+          </div>
+          <div style="background: rgba(15, 23, 42, 0.5); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+            <div style="font-weight: 700; margin-bottom: 4px;">${hasLancamentos ? '✅' : '3.'} Primeiro Lançamento</div>
+            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">Registre sua primeira compra ou despesa do mês.</div>
+            <button class="btn btn-primary btn-sm" onclick="App.openNewLancamentoModal()">+ Lançamento</button>
+          </div>
+        </div>
+      </div>
+    `;
   },
 
   renderLimitAlert(data) {

@@ -1,5 +1,5 @@
 /**
- * API Client para Minhas Finanças
+ * API Client para Finanças Pessoais Abertas
  */
 
 const API = {

@@ -1,5 +1,5 @@
 /**
- * Native Canvas Chart Engine for Minhas Finanças
+ * Native Canvas Chart Engine for Finanças Pessoais Abertas
  * Leve, 100% autônomo (sem dependências externas) e funciona perfeitamente offline.
  */
 

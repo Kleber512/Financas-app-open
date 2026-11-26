@@ -917,11 +917,41 @@ def run_tests():
 
         print("✓ Teste 35: /api/meses sem duplicados (renda/limite personalizados e meses de parcelas) validado.")
 
+        # 36. Nome padronizado, guia inicial de 3 passos e moeda configurável nos relatórios
+        with open(os.path.join(repo_dir, 'static', 'index.html'), 'r', encoding='utf-8') as f:
+            idx_html = f.read()
+        assert 'Finanças Pessoais Abertas' in idx_html
+        assert 'Minhas Finanças' not in idx_html
+        assert 'id="onboarding-guide"' in idx_html
+        assert 'renderOnboardingGuide' in app_js_src
+
+        # Testar moeda USD nos relatórios (PDF, XLSX e resumo)
+        conn_c = server.get_db()
+        conn_c.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('moeda', 'USD')")
+        conn_c.commit()
+        try:
+            assert reports.get_currency_symbol(conn_c) == '$'
+            w_txt = reports.build_whatsapp_summary(conn_c, 1, mes_ref='2026-12')
+            assert '$ ' in w_txt and 'R$' not in w_txt, f"Esperado símbolo $, obtido: {w_txt}"
+            xlsx_usd, _ = reports.generate_mes_xlsx(conn_c, '2026-12')
+            import openpyxl
+            wb_usd = openpyxl.load_workbook(io.BytesIO(xlsx_usd))
+            ws_r = wb_usd['Resumo']
+            assert '"$"' in ws_r['B5'].number_format, f"Formato esperado com $, obtido {ws_r['B5'].number_format}"
+            pdf_usd, _ = reports.generate_mes_pdf(conn_c, '2026-12')
+            assert pdf_usd[:4] == b'%PDF'
+        finally:
+            conn_c.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('moeda', 'BRL')")
+            conn_c.commit()
+            conn_c.close()
+
+        print("✓ Teste 36: Nome padronizado, guia inicial e moeda configurável em PDF/XLSX/resumo validados.")
+
         print("\n======================================================================")
-        print("TODOS OS 35 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
+        print("TODOS OS 36 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
         print("  → 18 testes básicos e de segurança")
         print("  → 8 testes restaurados (Fatura PDF, PDF/XLSX do mês, Lembretes, Backup, PBKDF2)")
-        print("  → 9 novos testes (Formas, Contas Fixas, Compras Futuras, Setup Code, HOST, XSS, Demo, Meses Únicos)")
+        print("  → 10 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia)")
         print("======================================================================")
 
     finally:

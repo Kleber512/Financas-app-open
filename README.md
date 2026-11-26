@@ -58,7 +58,7 @@ O modo `--demo` cria um banco temporário isolado com dados fictícios e exibe n
 
 ## 🚀 Primeiro Acesso e Segurança Inicial
 
-1. Na primeira execução normal (`python3 server.py`), o servidor inicia com o banco **vazio** e imprime no terminal um **código de configuração aleatório**:
+1. Na primeira execução normal (`python3 server.py`), o servidor inicia com o banco **vazio** e imprime no terminal um **código de configuração aleatório** (se estiver rodando como serviço `systemd`, você pode consultá-lo com `journalctl -u financas`):
    ```text
    PRIMEIRO ACESSO - CÓDIGO DE CONFIGURAÇÃO INICIAL:
      A1B2C3D4E5F60718
