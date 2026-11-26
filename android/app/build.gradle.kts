@@ -1,0 +1,72 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("com.chaquo.python")
+}
+
+android {
+    namespace = "com.financas.aberto"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.financas.aberto"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0.0"
+
+        // Chaquopy: ABI filters
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+
+        python {
+            // Python 3.11 — estável e bem suportado no Chaquopy 17.x
+            version = "3.11"
+
+            pip {
+                // Libs usadas pelo reports.py
+                install("reportlab")
+                install("openpyxl")
+                install("pillow")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    kotlinOptions {
+        jvmTarget = "11"
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.activity:activity-ktx:1.9.3")
+}
+
+// Copia server.py, reports.py e static/ da raiz do projeto para src/main/python antes do build
+tasks.register<Copy>("syncPythonSources") {
+    from(rootProject.file("..")) {
+        include("server.py", "reports.py", "static/**")
+    }
+    into(file("src/main/python"))
+}
+
+tasks.named("preBuild") {
+    dependsOn("syncPythonSources")
+}
