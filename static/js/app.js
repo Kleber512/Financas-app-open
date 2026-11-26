@@ -826,19 +826,68 @@ const App = {
     if (sslCheck) sslCheck.checked = me.smtp_ssl || false;
 
     const providerSelect = document.getElementById('cfg-email-provider');
-    if (providerSelect) providerSelect.value = me.email_provider || 'smtp';
+    if (providerSelect) {
+      providerSelect.value = me.email_provider || 'smtp';
+      const isResend = providerSelect.value === 'resend';
+      const smtpBox = document.getElementById('smtp-config-fields');
+      const resendBox = document.getElementById('resend-config-fields');
+      if (smtpBox) smtpBox.style.display = isResend ? 'none' : 'block';
+      if (resendBox) resendBox.style.display = isResend ? 'block' : 'none';
+    }
 
     const diasInput = document.getElementById('cfg-dias-aviso');
     if (diasInput) diasInput.value = me.dias_aviso_vencimento || '3,0';
 
-    const diaFaturaInput = document.getElementById('cfg-dia-fatura');
-    if (diaFaturaInput) diaFaturaInput.value = me.dia_pagamento_fatura || 6;
+    const guideDetails = document.getElementById('email-guide-details');
+    if (guideDetails) {
+      if (me.email_configured) {
+        guideDetails.removeAttribute('open');
+      } else {
+        guideDetails.setAttribute('open', '');
+      }
+    }
+    this.updateEmailStatusUI(!!me.email_configured, me.last_email_test_at || '');
 
     const alertaDebitoCheck = document.getElementById('cfg-alerta-debito');
     if (alertaDebitoCheck) alertaDebitoCheck.checked = me.alerta_meta_debito !== false;
 
     // Renderizar lista de Formas de Pagamento
     await this.renderFormasPagamentoList();
+  },
+
+  updateEmailStatusUI(configured, lastTestAt) {
+    const statusEl = document.getElementById('email-config-status');
+    if (!statusEl) return;
+    if (!configured) {
+      statusEl.textContent = 'E-mail ainda não configurado';
+      statusEl.style.background = 'rgba(148, 163, 184, 0.2)';
+      statusEl.style.color = '#cbd5e1';
+    } else if (lastTestAt) {
+      statusEl.textContent = `Último teste: OK em ${lastTestAt}`;
+      statusEl.style.background = 'rgba(16, 185, 129, 0.2)';
+      statusEl.style.color = '#6ee7b7';
+    } else {
+      statusEl.textContent = 'Configurado, faça o teste';
+      statusEl.style.background = 'rgba(245, 158, 11, 0.2)';
+      statusEl.style.color = '#fcd34d';
+    }
+  },
+
+  applyGmailPreset(port, useSsl) {
+    const providerSelect = document.getElementById('cfg-email-provider');
+    if (providerSelect) providerSelect.value = 'smtp';
+    const smtpBox = document.getElementById('smtp-config-fields');
+    const resendBox = document.getElementById('resend-config-fields');
+    if (smtpBox) smtpBox.style.display = 'block';
+    if (resendBox) resendBox.style.display = 'none';
+
+    const hostInput = document.getElementById('cfg-smtp-host');
+    const portInput = document.getElementById('cfg-smtp-port');
+    const sslCheck = document.getElementById('cfg-smtp-ssl');
+    if (hostInput) hostInput.value = 'smtp.gmail.com';
+    if (portInput) portInput.value = String(port);
+    if (sslCheck) sslCheck.checked = !!useSsl;
+    this.showToast(`Modelo Gmail (${port}${useSsl ? ' com SSL' : ''}) aplicado! Informe seu usuário e Senha de App.`, 'info');
   },
 
   async renderFormasPagamentoList() {
@@ -1710,13 +1759,14 @@ const App = {
     const smtp_ssl = document.getElementById('cfg-smtp-ssl').checked ? '1' : '0';
     const resend_api_key = document.getElementById('cfg-resend-key').value.trim();
     const dias_aviso_vencimento = document.getElementById('cfg-dias-aviso').value.trim();
-    const dia_pagamento_fatura = parseInt(document.getElementById('cfg-dia-fatura').value) || 6;
 
     try {
       await API.saveLembretesConfig({
         admin_email, email_provider, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_ssl,
-        resend_api_key, dias_aviso_vencimento, dia_pagamento_fatura
+        resend_api_key, dias_aviso_vencimento
       });
+      const me = await API.getMe();
+      this.updateEmailStatusUI(!!me.email_configured, me.last_email_test_at || '');
       this.showToast('Configurações salvas com sucesso!', 'success');
     } catch (err) {
       this.showToast('Erro ao salvar configurações.', 'danger');
@@ -1737,6 +1787,11 @@ const App = {
 
   async testEmailAlert() {
     const email = document.getElementById('cfg-email').value.trim();
+    const feedbackEl = document.getElementById('email-test-feedback');
+    if (feedbackEl) {
+      feedbackEl.style.display = 'none';
+      feedbackEl.textContent = '';
+    }
     if (!email) {
       this.showToast('Informe um e-mail de destino primeiro.', 'danger');
       return;
@@ -1744,9 +1799,28 @@ const App = {
     this.showToast('Enviando e-mail de teste...', 'warning');
     try {
       const res = await API.testEmail(email);
-      this.showToast(res.message || 'E-mail de teste enviado com sucesso!', 'success');
+      const okMsg = res.message || 'E-mail de teste enviado com sucesso!';
+      this.showToast(okMsg, 'success');
+      if (feedbackEl) {
+        feedbackEl.style.display = 'block';
+        feedbackEl.style.background = 'rgba(16, 185, 129, 0.12)';
+        feedbackEl.style.border = '1px solid var(--success)';
+        feedbackEl.style.color = '#6ee7b7';
+        feedbackEl.textContent = okMsg;
+      }
+      if (res.last_email_test_at) {
+        this.updateEmailStatusUI(true, res.last_email_test_at);
+      }
     } catch (err) {
-      this.showToast(err.message || 'Erro ao enviar e-mail de teste.', 'danger');
+      const errMsg = err.message || 'Erro ao enviar e-mail de teste.';
+      this.showToast(errMsg, 'danger');
+      if (feedbackEl) {
+        feedbackEl.style.display = 'block';
+        feedbackEl.style.background = 'rgba(239, 68, 68, 0.12)';
+        feedbackEl.style.border = '1px solid var(--danger)';
+        feedbackEl.style.color = '#fca5a5';
+        feedbackEl.textContent = errMsg;
+      }
     }
   },
 

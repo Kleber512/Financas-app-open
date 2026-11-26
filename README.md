@@ -112,6 +112,39 @@ python3 -m venv venv
 
 ---
 
+## ✉️ Como conectar seu e-mail (Lembretes de Vencimento)
+
+Na aba **Ajustes → Lembretes de Vencimento por E-mail**, você pode configurar o envio automático de avisos antes do vencimento das contas fixas e faturas de crédito:
+
+### a) Gmail (recomendado)
+1. Ative a **verificação em duas etapas** na sua [conta Google](https://myaccount.google.com/security).
+2. Crie uma **Senha de App** em [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
+3. Preencha (ou use os botões **Modelo Gmail (587)** / **Modelo Gmail (465 com SSL)**):
+   - **Servidor SMTP:** `smtp.gmail.com`
+   - **Porta:** `587` (com *Usar SSL direto* desligado)
+   - **Usuário SMTP:** seu e-mail completo (ex.: `seu-email@example.com`)
+   - **Senha / Senha de App:** os 16 caracteres da senha de app, sem espaços
+4. Clique em **Salvar Configurações** e depois em **Testar Envio de E-mail**.
+
+### b) Outro provedor (Outlook, Yahoo, domínio próprio)
+- Consulte no painel do seu provedor o endereço do servidor SMTP, a porta (`587` STARTTLS ou `465` SSL) e se ele exige senha de app.
+- Alguns provedores (como Outlook/Hotmail) podem bloquear autenticação com senha simples — confira as regras de segurança da sua conta.
+
+### c) Resend (alternativa por chave de API)
+- Crie uma conta em [resend.com](https://resend.com), gere uma chave de API (`re_...`), escolha **Resend API** em *Serviço de Envio* e cole a chave no campo indicado. Confira o limite gratuito atualizado diretamente no site deles.
+
+### d) Problemas comuns
+- **"Usuário e senha não aceitos":** normalmente indica que foi usada a senha normal da conta em vez da Senha de App.
+- **Tempo esgotado (timeout):** a porta `587` pode estar bloqueada na sua rede — tente a porta `465` com **Usar SSL direto** ativado.
+- **Não chegou na caixa de entrada:** verifique a pasta de **Spam / Lixo eletrônico**.
+
+### e) Segurança
+- Use sempre uma **Senha de App**, nunca a senha principal da sua conta.
+- O aplicativo salva essa credencial no arquivo `.env` e na tabela `config` do banco SQLite (`financas.db`), portanto o arquivo `.db` também a contém e **não deve ser compartilhado**.
+- Para revogar o acesso a qualquer momento, basta excluir a senha de app nas configurações de segurança da sua conta Google.
+
+---
+
 ## ⚠️ Aviso sobre Hospedagem em Plano Grátis (Render, Heroku etc.)
 
 Este aplicativo armazena seus dados em um arquivo **SQLite local (`financas.db`)**. Serviços com sistema de arquivos efêmero — como o **plano gratuito do Render** — **apagam o banco de dados** toda vez que o container reinicia ou entra em hibernação. Por esse motivo, arquivos de deploy efêmero (`render.yaml`, `Procfile`) foram removidos do repositório.

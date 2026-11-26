@@ -588,7 +588,10 @@ def send_email_notification(to_email, subject, body_html):
                     return True, "E-mail enviado via Resend com sucesso!"
                 return False, f"Resposta do Resend: {resp.status}"
         except Exception as e:
-            return False, f"Erro ao enviar via Resend: {str(e)}"
+            err_txt = str(e)
+            if resend_key:
+                err_txt = err_txt.replace(resend_key, '***')
+            return False, f"Erro ao enviar via Resend: {err_txt}"
             
     # 2. Option SMTP
     smtp_host = cfg.get('smtp_host')
@@ -598,7 +601,7 @@ def send_email_notification(to_email, subject, body_html):
     smtp_ssl = cfg.get('smtp_ssl', '0') == '1'
     
     if not smtp_host or not smtp_user or not smtp_pass:
-        return False, "Configurações de SMTP incompletas. Preencha Servidor, Usuário e Senha nas Configurações."
+        return False, "Configurações de SMTP incompletas. Preencha Servidor, Usuário e Senha de App nas Configurações."
         
     msg = MIMEMultipart('alternative')
     msg['Subject'] = subject
@@ -621,8 +624,33 @@ def send_email_notification(to_email, subject, body_html):
                 server.login(smtp_user, smtp_pass)
                 server.sendmail(smtp_user, [to_email], msg.as_string())
         return True, "E-mail enviado via SMTP com sucesso!"
+    except smtplib.SMTPAuthenticationError:
+        return False, (
+            "Usuário e senha não aceitos pelo servidor SMTP. "
+            "Se estiver usando Gmail ou Outlook, utilize uma Senha de App (16 caracteres sem espaços) "
+            "em vez da senha normal da conta."
+        )
+    except TimeoutError:
+        return False, (
+            "Tempo esgotado ao conectar ao servidor SMTP. "
+            "Se a porta 587 estiver bloqueada na sua rede, tente a porta 465 com 'Usar SSL direto' ativado."
+        )
     except Exception as e:
-        return False, f"Erro ao conectar ao SMTP: {str(e)}"
+        err_txt = str(e)
+        if smtp_pass:
+            err_txt = err_txt.replace(smtp_pass, '***')
+        low = err_txt.lower()
+        if 'timed out' in low or 'timeout' in low:
+            return False, (
+                "Tempo esgotado ao conectar ao servidor SMTP. "
+                "Se a porta 587 estiver bloqueada na sua rede, tente a porta 465 com 'Usar SSL direto' ativado."
+            )
+        if 'authentication' in low or '535' in low or 'username and password not accepted' in low:
+            return False, (
+                "Usuário e senha não aceitos pelo servidor SMTP. "
+                "Confira o e-mail completo e use uma Senha de App em vez da senha normal."
+            )
+        return False, f"Erro ao conectar ao SMTP ({err_txt}). Verifique servidor, porta e SSL."
 
 def check_due_bills(today=None):
     """Verifica contas fixas e faturas de crédito que vencem hoje ou nos próximos N dias."""
@@ -836,6 +864,11 @@ class AppRequestHandler(BaseHTTPRequestHandler):
         if path == '/api/auth/me':
             conn.close()
             cfgs = get_app_config()
+            provider = cfgs.get('email_provider', 'smtp')
+            email_configured = bool(
+                (provider == 'resend' and cfgs.get('resend_api_key')) or
+                (cfgs.get('smtp_host') and cfgs.get('smtp_user') and cfgs.get('smtp_pass'))
+            )
             safe_cfg = {
                 'email': cfgs.get('admin_email', ''),
                 'smtp_host': cfgs.get('smtp_host', ''),
@@ -843,10 +876,12 @@ class AppRequestHandler(BaseHTTPRequestHandler):
                 'smtp_user': cfgs.get('smtp_user', ''),
                 'smtp_ssl': str(cfgs.get('smtp_ssl', '0')) == '1',
                 'has_smtp_pass': bool(cfgs.get('smtp_pass')),
-                'email_provider': cfgs.get('email_provider', 'smtp'),
+                'email_provider': provider,
                 'has_resend_key': bool(cfgs.get('resend_api_key')),
+                'email_configured': email_configured,
+                'last_email_test_at': cfgs.get('last_email_test_at', ''),
                 'dias_aviso_vencimento': cfgs.get('dias_aviso_vencimento', '3,0'),
-                'dia_pagamento_fatura': int(cfgs.get('dia_pagamento_fatura', 6)),
+                'dia_pagamento_fatura': cfgs.get('dia_pagamento_fatura', ''),
                 'meta_reserva': float(cfgs.get('meta_reserva', 1000.00)),
                 'alerta_meta_debito': str(cfgs.get('alerta_meta_debito', '1')) == '1'
             }
@@ -1659,9 +1694,13 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             </div>
             """
             ok, msg = send_email_notification(dest, "Finanças Pessoais Abertas - Teste de Lembrete por E-mail", html_body)
-            conn.close()
             if ok:
-                return self.send_json({'success': True, 'message': msg})
+                tested_at = datetime.now().strftime('%d/%m/%Y %H:%M')
+                c.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('last_email_test_at', ?)", (tested_at,))
+                conn.commit()
+                conn.close()
+                return self.send_json({'success': True, 'message': msg, 'last_email_test_at': tested_at})
+            conn.close()
             return self.send_json({'error': msg}, 500)
 
         # Iniciar Novo Mês (projeta contas fixas e mantém parcelas ativas)

@@ -947,11 +947,72 @@ def run_tests():
 
         print("✓ Teste 36: Nome padronizado, guia inicial e moeda configurável em PDF/XLSX/resumo validados.")
 
+        # 37. Guia de e-mail em Ajustes, links seguros, ausência de dia_fatura=6, erro sem vazar senha
+        import re
+        assert 'id="email-guide-details"' in idx_html, "Bloco 'Como conectar seu e-mail' deve existir"
+        assert 'Como conectar seu e-mail' in idx_html
+        assert 'Modelo Gmail (587)' in idx_html
+        assert 'Modelo Gmail (465 com SSL)' in idx_html
+        assert 'cfg-dia-fatura' not in idx_html, "Campo global 'Dia do Pagamento da Fatura' deve ser removido"
+
+        # Verificar que todos os links target="_blank" possuem rel="noopener noreferrer"
+        blank_links = re.findall(r'<a\b[^>]*target="_blank"[^>]*>', idx_html)
+        assert len(blank_links) >= 3, "Deveria haver links externos no guia de e-mail"
+        for link_tag in blank_links:
+            assert 'rel="noopener noreferrer"' in link_tag, f"Link sem rel=\"noopener noreferrer\": {link_tag}"
+
+        # Verificar /api/auth/me não retorna dia_pagamento_fatura == 6 por padrão
+        with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/auth/me", headers=headers)) as resp:
+            me_data = json.loads(resp.read().decode('utf-8'))
+            assert me_data.get('dia_pagamento_fatura') != 6, f"dia_pagamento_fatura não deve vir 6 por padrão: {me_data}"
+            assert 'email_configured' in me_data
+
+        # Verificar que erro de teste de e-mail nunca vaza a senha configurada
+        secret_smtp_pass = 'SenhaAppFicticia9999'
+        save_smtp_req = urllib.request.Request(
+            f"{base_url}/api/lembretes/config",
+            data=json.dumps({
+                'admin_email': 'teste@example.com',
+                'email_provider': 'smtp',
+                'smtp_host': '127.0.0.1',
+                'smtp_port': '59999',
+                'smtp_user': 'teste@example.com',
+                'smtp_pass': secret_smtp_pass,
+                'smtp_ssl': '0'
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(save_smtp_req) as resp:
+            assert resp.status == 200
+
+        test_mail_req = urllib.request.Request(
+            f"{base_url}/api/lembretes/test-email",
+            data=json.dumps({'email': 'teste@example.com'}).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        try:
+            urllib.request.urlopen(test_mail_req)
+            assert False, "Deveria falhar ao conectar em porta inexistente"
+        except urllib.error.HTTPError as e:
+            assert e.code == 500
+            err_body = e.read().decode('utf-8')
+            assert secret_smtp_pass not in err_body, "Senha SMTP não pode vazar na mensagem de erro!"
+
+        # Verificar ausência de e-mails reais em README.md e test_integration.py
+        with open(os.path.join(repo_dir, 'README.md'), 'r', encoding='utf-8') as f:
+            readme_txt = f.read()
+        for bad_mail in ('@gmail.com', '@hotmail.com', '@outlook.com', '@yahoo.com'):
+            assert bad_mail not in readme_txt.lower(), f"README não deve conter e-mail real/pessoal: {bad_mail}"
+
+        print("✓ Teste 37: Guia de e-mail, rel=\"noopener noreferrer\", sem dia_fatura=6 e erro sem vazar senha validados.")
+
         print("\n======================================================================")
-        print("TODOS OS 36 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
+        print("TODOS OS 37 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
         print("  → 18 testes básicos e de segurança")
         print("  → 8 testes restaurados (Fatura PDF, PDF/XLSX do mês, Lembretes, Backup, PBKDF2)")
-        print("  → 10 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia)")
+        print("  → 11 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail)")
         print("======================================================================")
 
     finally:
