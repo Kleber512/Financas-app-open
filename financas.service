@@ -1,0 +1,19 @@
+[Unit]
+Description=Minhas Financas - Servidor Pessoal de Financas
+After=network.target
+
+[Service]
+Type=simple
+User=usuario
+WorkingDirectory=/opt/financas
+ExecStart=/opt/financas/venv/bin/python3 -u /opt/financas/server.py
+Restart=always
+RestartSec=5s
+EnvironmentFile=-/opt/financas/.env
+
+# Limites de recursos e seguranca recomendados
+LimitNOFILE=65535
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

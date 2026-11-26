@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Minhas Finanças">
+  <meta name="description" content="Controle financeiro pessoal completo - Webapp PWA">
+  
+  <title>Minhas Finanças - Controle Mensal</title>
+  
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+
+  <!-- Top Header -->
+  <header class="app-header">
+    <a href="#" class="brand" onclick="App.switchTab('planilha'); return false;">
+      <div class="brand-icon">R$</div>
+      <div class="brand-text">
+        <h1>Minhas Finanças</h1>
+        <span id="current-month-display">Carregando...</span>
+      </div>
+    </a>
+
+    <!-- Desktop Navigation -->
+    <nav class="desktop-nav">
+      <button class="btn btn-outline btn-sm" onclick="App.switchTab('rapido')">⚡ Rápido</button>
+      <button class="btn btn-outline btn-sm" onclick="App.switchTab('planilha')">📊 Planilha</button>
+      <button class="btn btn-outline btn-sm" onclick="App.switchTab('resumo')">📋 Resumo</button>
+      <button class="btn btn-outline btn-sm" onclick="App.switchTab('metas')">🎯 Metas & Dívidas</button>
+      <button class="btn btn-outline btn-sm" onclick="App.switchTab('compras')">🛒 Compras futuras</button>
+      <button class="btn btn-outline btn-sm" onclick="App.switchTab('estatisticas')">📈 Estatísticas</button>
+      <button class="btn btn-outline btn-sm" onclick="App.switchTab('ajustes')">⚙️ Ajustes</button>
+    </nav>
+
+    <div class="header-actions">
+      <button class="btn btn-primary btn-sm" onclick="App.openNewLancamentoModal()">+ Lançamento</button>
+      <button class="btn btn-outline btn-sm" onclick="App.openNewMesModal()" title="Iniciar Próximo Mês">+ Mês</button>
+      <button class="btn btn-outline btn-icon" onclick="App.doLogout()" title="Sair do App">🚪</button>
+    </div>
+  </header>
+
+  <!-- Month Selector Ribbon -->
+  <div class="month-selector-bar">
+    <div class="month-chips" id="month-chips">
+      <!-- Generated dynamically -->
+    </div>
+    <button class="btn btn-outline btn-sm" style="font-size: 11px; padding: 4px 8px;" onclick="App.openNewMesModal()">
+      + Novo Mês
+    </button>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Main Container -->
+  <main class="container">
+
+    <!-- Limit Alert Box (80% or overflow) -->
+    <div id="limit-alert-box" style="display: none;"></div>
+
+    <!-- Monthly Summary Cards Grid -->
+    <section class="summary-grid" id="summary-grid">
+      <!-- Generated dynamically -->
+    </section>
+
+    <!-- TAB 0: LANÇAMENTO RÁPIDO (PÁGINA INICIAL NO CELULAR) -->
+    <section id="view-rapido" class="tab-view" style="display: none;">
+      <div class="quick-entry-card">
+        <div class="quick-entry-header">
+          <div class="quick-entry-icon">⚡</div>
+          <div>
+            <h2 class="quick-entry-title">Lançamento Rápido</h2>
+            <p class="quick-entry-subtitle">Registre suas compras do dia a dia em segundos</p>
+          </div>
+        </div>
+
+        <form id="form-quick-entry" onsubmit="event.preventDefault(); App.saveLancamentoRapido();">
+          <!-- Campo 1: Valor Grande com R$ -->
+          <div class="form-group quick-group">
+            <label class="form-label quick-label">Valor (R$) *</label>
+            <div class="quick-amount-box">
+              <span class="quick-currency">R$</span>
+              <input type="number" step="0.01" inputmode="decimal" id="rapido-valor" class="quick-amount-field" placeholder="0,00" required autofocus>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <!-- Campo 2: Categoria -->
+            <div class="form-group quick-group">
+              <label class="form-label quick-label">Categoria *</label>
+              <select id="rapido-categoria" class="form-control quick-control" required></select>
+            </div>
+
+            <!-- Campo 3: Forma de Pagamento -->
+            <div class="form-group quick-group">
+              <label class="form-label quick-label">Forma de Pagamento *</label>
+              <select id="rapido-cartao" class="form-control quick-control" required onchange="App.onRapidoCartaoChange()"></select>
+            </div>
+          </div>
+
+          <!-- Parcelamento no Lançamento Rápido (apenas crédito) -->
+          <div id="rapido-parcelas-box" style="display: none; background: rgba(15, 23, 42, 0.4); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); margin-bottom: 14px;">
+            <label class="checkbox-group">
+              <input type="checkbox" id="rapido-parcelado" onchange="App.onRapidoParceladoChange()">
+              <span><strong>Parcelar?</strong></span>
+            </label>
+            <div id="rapido-parcelas-options" style="display: none; margin-top: 10px;">
+              <div class="form-row">
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label class="form-label">Nº de Parcelas (2 a 24)</label>
+                  <input type="number" id="rapido-num-parcelas" class="form-control" min="2" max="24" value="2">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label class="form-label">Valor informado é:</label>
+                  <select id="rapido-tipo-valor" class="form-control">
+                    <option value="total">Valor total da compra</option>
+                    <option value="parcela">Valor de cada parcela</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Campo 4: Descrição -->
+          <div class="form-group quick-group">
+            <label class="form-label quick-label">Descrição / Observação</label>
+            <input type="text" id="rapido-descricao" class="form-control quick-control" placeholder="Ex: Mercado, Lanche, Padaria, Uber, Farmácia...">
+          </div>
+
+          <!-- Botão Grande de Salvar -->
+          <button type="submit" id="btn-save-rapido" class="btn btn-primary btn-save-large">
+            <span>💾 SALVAR LANÇAMENTO</span>
+          </button>
+        </form>
+
+        <!-- Últimos lançamentos do dia -->
+        <div class="quick-recent-card">
+          <div class="quick-recent-header">
+            <span>🕒</span>
+            <span>Últimos Lançamentos Registrados</span>
+          </div>
+          <div id="quick-recent-list" class="quick-recent-list">
+            <div class="quick-empty-hint">Nenhum lançamento adicionado hoje ainda.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1: SPREADSHEET (PLANILHA) -->
+    <section id="view-planilha" class="tab-view">
+      <div class="section-header" style="flex-wrap: wrap; gap: 10px;">
+        <h2 class="section-title">
+          <span>📋</span> Lançamentos do Mês por Categoria
+        </h2>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <button class="btn btn-outline btn-sm" onclick="App.openFaturaModal()">📄 Baixar Fatura em PDF</button>
+          <button class="btn btn-outline btn-sm" onclick="App.openNewCategoryModal()">+ Categoria</button>
+          <button class="btn btn-primary btn-sm" onclick="App.openNewLancamentoModal()">+ Lançamento</button>
+        </div>
+      </div>
+
+      <div class="spreadsheet-container" id="spreadsheet-content">
+        <!-- Rendered dynamically -->
+      </div>
+    </section>
+
+    <!-- TAB 2: RESUMO DETALHADO -->
+    <section id="view-resumo" class="tab-view" style="display: none;">
+      <div style="display: flex; justify-content: flex-end; margin-bottom: 14px;">
+        <button class="btn btn-outline btn-sm" onclick="App.openFaturaModal()">📄 Baixar Fatura em PDF</button>
+      </div>
+
+      <div class="charts-grid" style="margin-top: 0; margin-bottom: 24px;">
+        <!-- Contas Fixas Card -->
+        <div class="chart-card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <div class="chart-card-title" style="margin: 0;">📅 Contas Fixas do Mês</div>
+            <button class="btn btn-outline btn-sm" onclick="App.openNewContaFixaModal()">+ Conta Fixa</button>
+          </div>
+          <div id="contas-fixas-list"></div>
+        </div>
+
+        <!-- Rendas Extras Card -->
+        <div class="chart-card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <div class="chart-card-title" style="margin: 0;">💵 Entradas Extras (Ajuda etc.)</div>
+            <button class="btn btn-outline btn-sm" onclick="App.openNewRendaModal()">+ Entrada Extra</button>
+          </div>
+          <div id="rendas-extras-list"></div>
+        </div>
+      </div>
+
+      <div class="charts-grid" style="margin-top: 0;">
+        <!-- Gastos por Forma de Pagamento -->
+        <div class="chart-card">
+          <div class="chart-card-title">💳 Gastos por Forma de Pagamento no Mês</div>
+          <div id="resumo-cartoes-list"></div>
+        </div>
+
+        <!-- Compras Parceladas do Mês -->
+        <div class="chart-card">
+          <div class="chart-card-title">🛍️ Parcelas Vencendo Neste Mês</div>
+          <div id="resumo-parcelas-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: METAS & DÍVIDAS & RESERVA -->
+    <section id="view-metas" class="tab-view" style="display: none;">
+      <!-- Meta Viver no Débito -->
+      <div id="meta-debito-content"></div>
+
+      <!-- Meta Quitar Dívidas -->
+      <div class="chart-card" style="margin-bottom: 20px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <div>
+            <div class="chart-card-title" style="margin: 0;">🎯 Meta: Quitar Minhas Dívidas</div>
+            <div style="font-size: 12px; color: var(--text-muted);">Acompanhamento de credores, amortizações e saldo devedor</div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="App.openNewDividaModal()">+ Nova Dívida</button>
+        </div>
+        <div id="dividas-list-content"></div>
+      </div>
+
+      <!-- Reserva Financeira -->
+      <div id="reserva-content"></div>
+    </section>
+
+    <!-- TAB 3b: COMPRAS FUTURAS -->
+    <section id="view-compras" class="tab-view" style="display: none;">
+      <div class="section-header" style="flex-wrap: wrap; gap: 10px;">
+        <h2 class="section-title">
+          <span>🛒</span> Compras Futuras
+        </h2>
+        <button class="btn btn-primary btn-sm" onclick="App.openNovaCompraFuturaModal()">+ Nova Compra Futura</button>
+      </div>
+
+      <!-- Resumo do topo: Total Pendente e Total por Mês Previsto -->
+      <div class="charts-grid" style="margin-bottom: 16px;">
+        <div class="chart-card">
+          <div class="chart-card-title">💰 Total das Compras Pendentes</div>
+          <div id="compras-total-pendente" style="font-size: 28px; font-weight: 800; color: #f8fafc;">R$ 0,00</div>
+          <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Soma estimada dos itens ainda não comprados</div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-card-title">📅 Total por Mês Previsto</div>
+          <div id="compras-totais-mes" style="display: flex; flex-wrap: wrap; gap: 8px;">
+            <span style="font-size: 13px; color: var(--text-muted);">Nenhum item pendente.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pendentes -->
+      <div class="chart-card" style="margin-bottom: 16px;">
+        <div class="chart-card-title">⏳ Planejadas (Pendentes)</div>
+        <div id="compras-pendentes-list" style="display: flex; flex-direction: column; gap: 10px;">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+
+      <!-- Histórico de Comprados -->
+      <div class="chart-card">
+        <div class="chart-card-title">✅ Histórico de Comprados</div>
+        <div id="compras-comprados-list" style="display: flex; flex-direction: column; gap: 10px;">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: ESTATÍSTICAS -->
+    <section id="view-estatisticas" class="tab-view" style="display: none;">
+      <div id="stat-growth-highlight"></div>
+
+      <div class="charts-grid">
+        <!-- Donut Categories -->
+        <div class="chart-card">
+          <div class="chart-card-title">🍩 Distribuição por Categoria</div>
+          <div class="chart-canvas-box">
+            <canvas id="chart-donut-categories"></canvas>
+          </div>
+        </div>
+
+        <!-- Bars Cards -->
+        <div class="chart-card">
+          <div class="chart-card-title">💳 Gastos por Forma de Pagamento</div>
+          <div class="chart-canvas-box">
+            <canvas id="chart-bars-cards"></canvas>
+          </div>
+        </div>
+
+        <!-- Spending by day -->
+        <div class="chart-card">
+          <div class="chart-card-title">📅 Gastos Diários no Mês</div>
+          <div class="chart-canvas-box">
+            <canvas id="chart-daily-spending"></canvas>
+          </div>
+        </div>
+
+        <!-- Month comparison -->
+        <div class="chart-card">
+          <div class="chart-card-title">📊 Comparativo Entre Meses</div>
+          <div class="chart-canvas-box">
+            <canvas id="chart-month-comparison"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ranking and Average Ticket Table -->
+      <div class="chart-card" style="margin-top: 16px;">
+        <div class="chart-card-title">🏆 Ranking de Categorias & Ticket Médio</div>
+        <div class="table-responsive">
+          <table class="sheet-table">
+            <thead>
+              <tr>
+                <th style="width: 50px;">Posição</th>
+                <th>Categoria</th>
+                <th style="text-align: right;">Total Gasto</th>
+                <th style="text-align: right;">% do Mês</th>
+                <th style="text-align: right;">Vezes</th>
+                <th style="text-align: right;">Ticket Médio</th>
+              </tr>
+            </thead>
+            <tbody id="stat-ranking-table">
+              <!-- Rendered dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: AJUSTES & CONFIGURAÇÕES -->
+    <section id="view-ajustes" class="tab-view" style="display: none;">
+      <!-- Export & Backup -->
+      <div class="chart-card" style="margin-bottom: 16px;">
+        <div class="chart-card-title">💾 Exportação & Relatórios do Mês</div>
+        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">
+          Exporte o mês selecionado em PDF consolidado, planilha XLSX formatada com fórmulas de soma ou CSV.
+        </p>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;">
+          <button class="btn btn-primary" onclick="App.downloadMesPDF()">📑 Baixar PDF do Mês</button>
+          <button class="btn btn-primary" onclick="App.downloadMesXLSX()">📗 Baixar XLSX do Mês</button>
+          <button class="btn btn-outline" onclick="App.openFaturaModal()">📄 Baixar Fatura (PDF)</button>
+          <button class="btn btn-outline" onclick="App.downloadCSV()">📊 Baixar CSV Geral</button>
+        </div>
+
+        <div class="chart-card-title" style="font-size: 13px; margin-top: 14px;">📦 Cópia de Segurança do Sistema (Backup)</div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+          <button class="btn btn-outline btn-sm" onclick="App.downloadBackup()">💾 Baixar Backup (JSON)</button>
+          <button class="btn btn-outline btn-sm" onclick="App.downloadDatabase()">🗄️ Baixar Banco (.db)</button>
+          <label class="btn btn-secondary btn-sm" style="cursor: pointer; margin: 0;">
+            📥 Restaurar Backup
+            <input type="file" accept=".json" onchange="App.handleRestoreFile(event)" style="display: none;">
+          </label>
+        </div>
+        <div style="margin-top: 14px; padding: 12px 14px; background: rgba(30, 41, 59, 0.4); border-radius: var(--radius-sm); border: 1px solid var(--border-color); font-size: 12px; color: var(--text-muted); line-height: 1.5;">
+          🛡️ <strong>Backup Automático Diário:</strong> Uma cópia completa do seu banco SQLite é criada diariamente na pasta <code>backups/</code> do servidor, mantendo um histórico contínuo dos últimos 14 dias com rotação programada.
+        </div>
+      </div>
+
+      <!-- Formas de Pagamento -->
+      <div class="chart-card" style="margin-bottom: 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <div class="chart-card-title" style="margin: 0;">💳 Formas de Pagamento</div>
+          <button class="btn btn-primary btn-sm" onclick="App.openNovaFormaPagamentoModal()">+ Adicionar</button>
+        </div>
+        <div id="formas-pagamento-list" style="display: flex; flex-direction: column; gap: 8px;">
+          <!-- Rendered dynamically -->
+        </div>
+        <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color);">
+          <label class="checkbox-group" style="cursor: pointer;">
+            <input type="checkbox" id="cfg-alerta-debito" onchange="App.toggleDebitoAlert(this.checked)">
+            <span>Ativar alerta "Meta Viver no Débito" ao lançar no crédito</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Email Notifications -->
+      <div class="chart-card" style="margin-bottom: 16px;">
+        <div class="chart-card-title">✉️ Lembretes de Vencimento por E-mail</div>
+        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">
+          Receba avisos por e-mail antes do vencimento das suas contas fixas. Gratuito via SMTP ou Resend API.
+        </p>
+        
+        <div class="form-group">
+          <label class="form-label">Seu E-mail (Destinatário)</label>
+          <input type="email" class="form-control" id="cfg-email" placeholder="seu@email.com">
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Dias de Aviso Antes do Vencimento</label>
+            <input type="text" class="form-control" id="cfg-dias-aviso" placeholder="3,0" value="3,0">
+            <small style="color: var(--text-muted); font-size: 11px;">Padrão: 3 dias antes e no dia do vencimento (0).</small>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Dia do Pagamento da Fatura</label>
+            <input type="number" class="form-control" id="cfg-dia-fatura" placeholder="6" value="6" min="1" max="31">
+            <small style="color: var(--text-muted); font-size: 11px;">Avisa dias antes e no dia do vencimento das suas contas fixas.</small>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Serviço de Envio</label>
+          <select class="form-control" id="cfg-email-provider">
+            <option value="smtp">SMTP Próprio (Servidor Próprio / Senha de Aplicativo)</option>
+            <option value="resend">Resend API (3.000 e-mails grátis/mês)</option>
+          </select>
+        </div>
+
+        <!-- SMTP Options -->
+        <div id="smtp-config-fields">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Servidor SMTP</label>
+              <input type="text" class="form-control" id="cfg-smtp-host" placeholder="smtp.seudominio.com">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Porta</label>
+              <input type="number" class="form-control" id="cfg-smtp-port" placeholder="587">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Usuário SMTP</label>
+              <input type="text" class="form-control" id="cfg-smtp-user" placeholder="seu@email.com">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Senha / Senha de App</label>
+              <input type="password" class="form-control" id="cfg-smtp-pass" placeholder="••••••••••••••••">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="checkbox-group">
+              <input type="checkbox" id="cfg-smtp-ssl">
+              <span>Usar SSL direto (Porta 465)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Resend Options -->
+        <div id="resend-config-fields" style="display: none;">
+          <div class="form-group">
+            <label class="form-label">Chave de API do Resend (re_...)</label>
+            <input type="password" class="form-control" id="cfg-resend-key" placeholder="re_123456789">
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 10px; margin-top: 14px;">
+          <button class="btn btn-primary" onclick="App.saveEmailConfig()">Salvar Configurações</button>
+          <button class="btn btn-outline" onclick="App.testEmailAlert()">Testar Envio de E-mail</button>
+        </div>
+      </div>
+
+      <!-- Password change -->
+      <div class="chart-card">
+        <div class="chart-card-title">🔒 Segurança & Senha de Acesso Privado</div>
+        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">
+          O app é de uso exclusivo seu (sem cadastro público). Altere sua senha quando desejar.
+        </p>
+        <div class="form-group">
+          <label class="form-label">Seu E-mail Cadastrado</label>
+          <input type="email" class="form-control" id="pwd-email" placeholder="seu-email@exemplo.com">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Senha Atual</label>
+            <input type="password" class="form-control" id="pwd-old" placeholder="Senha atual">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Nova Senha</label>
+            <input type="password" class="form-control" id="pwd-new" placeholder="Nova senha segura">
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="App.changePassword()">Atualizar Senha</button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Mobile Floating Action Button (FAB) -->
+  <button class="fab-btn" onclick="App.openNewLancamentoModal()" title="Novo Lançamento">
+    +
+  </button>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav">
+    <div class="nav-item" data-tab="rapido" onclick="App.switchTab('rapido')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+      </svg>
+      <span>Rápido</span>
+    </div>
+    <div class="nav-item active" data-tab="planilha" onclick="App.switchTab('planilha')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>
+      </svg>
+      <span>Planilha</span>
+    </div>
+    <div class="nav-item" data-tab="resumo" onclick="App.switchTab('resumo')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+      </svg>
+      <span>Resumo</span>
+    </div>
+    <div class="nav-item" data-tab="metas" onclick="App.switchTab('metas')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>
+      </svg>
+      <span>Metas</span>
+    </div>
+    <div class="nav-item" data-tab="compras" onclick="App.switchTab('compras')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
+      </svg>
+      <span>Futuras</span>
+    </div>
+    <div class="nav-item" data-tab="ajustes" onclick="App.switchTab('ajustes')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+      <span>Ajustes</span>
+    </div>
+  </nav>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- 1. Modal Login -->
+  <div class="modal-overlay" id="modal-login">
+    <div class="modal-content" style="max-width: 420px; text-align: center;">
+      <div class="brand-icon" style="width: 54px; height: 54px; font-size: 26px; margin: 0 auto 16px auto;">R$</div>
+      <h3 style="font-size: 20px; margin-bottom: 6px;">Minhas Finanças</h3>
+      <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">
+        Acesso privado e exclusivo. Digite seu e-mail e senha cadastrados:
+      </p>
+
+      <form onsubmit="event.preventDefault(); App.doLogin();">
+        <div class="form-group" style="text-align: left;">
+          <label class="form-label">E-mail Cadastrado *</label>
+          <input type="email" id="login-email" class="form-control" placeholder="seu@email.com" required autocomplete="username">
+        </div>
+        <div class="form-group" style="text-align: left;">
+          <label class="form-label">Senha Pessoal *</label>
+          <input type="password" id="login-password" class="form-control" placeholder="••••••••" required autocomplete="current-password">
+        </div>
+        <div id="login-lockout-box" style="display: none; padding: 10px 12px; margin-bottom: 12px; border-radius: 6px; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); color: #fca5a5; font-size: 12px; text-align: left;">
+        </div>
+        <button type="submit" id="btn-login-submit" class="btn btn-primary" style="width: 100%; padding: 12px; margin-top: 4px; font-weight: 600;">Entrar no App</button>
+      </form>
+      <div style="font-size: 11px; color: #64748b; margin-top: 14px;">
+        🔒 Proteção ativa contra invasão: bloqueio temporário após 5 tentativas incorretas.
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Modal Novo / Editar Lançamento -->
+  <div class="modal-overlay" id="modal-lancamento">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="modal-lancamento-title">Novo Lançamento</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-lancamento', false)">&times;</button>
+      </div>
+
+      <form onsubmit="event.preventDefault(); App.saveLancamento();">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Mês de Referência *</label>
+            <input type="text" id="lanc-mes-ref" class="form-control" placeholder="2026-11" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Data da Compra</label>
+            <input type="date" id="lanc-data" class="form-control">
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Categoria *</label>
+            <select id="lanc-categoria" class="form-control" required></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Forma de Pagamento *</label>
+            <select id="lanc-cartao" class="form-control" required onchange="App.onLancCartaoChange()"></select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Valor (R$) *</label>
+          <input type="number" step="0.01" id="lanc-valor" class="form-control" placeholder="0,00" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Descrição / Observação (Livre para Aleatórios)</label>
+          <input type="text" id="lanc-descricao" class="form-control" placeholder="Ex: Shopee, Barba, Lanchonete, Shein...">
+        </div>
+
+        <!-- Opções de Parcelamento (apenas para forma de pagamento Crédito) -->
+        <div id="lanc-parcelas-wrapper" class="form-group" style="display: none; background: rgba(15, 23, 42, 0.4); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <label class="checkbox-group">
+            <input type="checkbox" id="lanc-parcelado">
+            <span><strong>Parcelar?</strong> (Distribui parcelas nos meses seguintes)</span>
+          </label>
+
+          <div id="parcelas-options" style="display: none; margin-top: 12px;">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Número de Parcelas (2 a 24)</label>
+                <input type="number" id="lanc-num-parcelas" class="form-control" min="2" max="24" value="2">
+              </div>
+              <div class="form-group">
+                <label class="form-label">O valor digitado acima é:</label>
+                <select id="lanc-tipo-valor" class="form-control">
+                  <option value="parcela">Valor de cada parcela</option>
+                  <option value="total">Valor total da compra</option>
+                </select>
+              </div>
+            </div>
+            <small style="color: var(--text-muted); font-size: 11px;">
+              As parcelas serão projetadas como "1ª parcela", "2ª parcela"... nos meses seguintes automaticamente.
+            </small>
+          </div>
+        </div>
+
+        <!-- Revisar -->
+        <div class="form-group">
+          <label class="checkbox-group">
+            <input type="checkbox" id="lanc-revisar">
+            <span>Marcar para revisar mais tarde (data incerta ou sem data)</span>
+          </label>
+          <input type="text" id="lanc-revisar-motivo" class="form-control" placeholder="Motivo da revisão..." style="margin-top: 6px;">
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-lancamento', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Lançamento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Modal Alerta Meta Débito -->
+  <div class="modal-overlay" id="modal-credit-warning">
+    <div class="modal-content" style="max-width: 420px; text-align: center;">
+      <div style="font-size: 40px; margin-bottom: 12px;">💳⚠️</div>
+      <h3 style="font-size: 18px; color: #f59e0b; margin-bottom: 8px;">Atenção: Meta Viver no Débito!</h3>
+      <p style="font-size: 14px; color: var(--text-main); margin-bottom: 12px;">
+        Você acabou de lançar uma despesa no cartão de crédito (<strong id="credit-warning-card-name"></strong>).
+      </p>
+      <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 18px; font-size: 13px; color: #fef3c7;">
+        🎯 <strong>Lembre-se da sua meta:</strong> priorizar sempre débito ou dinheiro vivo para não acumular faturas futuras!
+      </div>
+      <button class="btn btn-primary" style="width: 100%;" onclick="App.toggleModal('modal-credit-warning', false)">Entendido, vou manter o foco!</button>
+      <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); margin-top: 12px; cursor: pointer;">
+        <input type="checkbox" id="credit-warning-disable" onchange="App.toggleDebitoAlert(!this.checked)">
+        <span>Desabilitar este alerta permanentemente</span>
+      </label>
+    </div>
+  </div>
+
+  <!-- 4. Modal Popup Contas Vencendo -->
+  <div class="modal-overlay" id="modal-due-bills">
+    <div class="modal-content" style="max-width: 450px;">
+      <div class="modal-header">
+        <h3 style="color: var(--danger);">🔔 Lembrete de Contas a Vencer</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-due-bills', false)">&times;</button>
+      </div>
+      <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">
+        Você possui contas fixas vencendo hoje ou nos próximos dias:
+      </p>
+      <div id="due-bill-items"></div>
+      <div style="display: flex; justify-content: flex-end; margin-top: 16px;">
+        <button class="btn btn-primary" onclick="App.toggleModal('modal-due-bills', false)">OK, já estou ciente</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Modal Novo Mês -->
+  <div class="modal-overlay" id="modal-novo-mes">
+    <div class="modal-content" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3>Iniciar Novo Mês</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-novo-mes', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.saveNovoMes();">
+        <div class="form-group">
+          <label class="form-label">Mês de Referência (AAAA-MM)</label>
+          <input type="text" id="novo-mes-ref" class="form-control" placeholder="2026-12" required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Renda Fixa (R$)</label>
+            <input type="number" step="0.01" id="novo-mes-renda" class="form-control" placeholder="0,00">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Limite Geral (R$)</label>
+            <input type="number" step="0.01" id="novo-mes-limite" class="form-control" placeholder="0,00">
+          </div>
+        </div>
+        <p style="font-size: 12px; color: var(--text-muted); margin: 12px 0;">
+          💡 Suas contas fixas e parcelas ativas que vencem neste novo mês serão integradas automaticamente!
+        </p>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-novo-mes', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Iniciar Mês</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6. Modal Nova Categoria -->
+  <div class="modal-overlay" id="modal-nova-categoria">
+    <div class="modal-content" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3>Nova Categoria</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-nova-categoria', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.saveNovaCategoria();">
+        <div class="form-group">
+          <label class="form-label">Nome da Categoria</label>
+          <input type="text" id="cat-nome-novo" class="form-control" placeholder="Ex: Farmácia, Estudos..." required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Cor da Categoria</label>
+          <input type="color" id="cat-cor-novo" class="form-control" value="#4f46e5" style="height: 42px; padding: 2px;">
+        </div>
+        <div class="form-group">
+          <label class="checkbox-group">
+            <input type="checkbox" id="cat-desc-livre">
+            <span>Aceita descrição livre (como Aleatórios)</span>
+          </label>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-nova-categoria', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Criar Categoria</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 7. Modal Nova Conta Fixa -->
+  <div class="modal-overlay" id="modal-conta-fixa">
+    <div class="modal-content" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3>Nova Conta Fixa</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-conta-fixa', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.saveContaFixa();">
+        <div class="form-group">
+          <label class="form-label">Nome da Conta</label>
+          <input type="text" id="cf-nome" class="form-control" placeholder="Ex: Internet, Aluguel, Assinatura..." required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Valor (R$)</label>
+            <input type="number" step="0.01" id="cf-valor" class="form-control" placeholder="0,00" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Dia do Vencimento</label>
+            <input type="number" min="1" max="31" id="cf-dia" class="form-control" value="10" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Dias de Aviso (ex: 3,0)</label>
+          <input type="text" id="cf-dias-aviso" class="form-control" placeholder="3,0" value="3,0">
+          <small style="color: var(--text-muted); font-size: 11px;">Separados por vírgula. 0 = no dia, 3 = 3 dias antes.</small>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-conta-fixa', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Conta</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 8. Modal Nova Renda Extra -->
+  <div class="modal-overlay" id="modal-renda-extra">
+    <div class="modal-content" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3>Registrar Entrada Extra</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-renda-extra', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.saveRendaExtra();">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Mês de Referência</label>
+            <input type="text" id="renda-mes-ref" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Data</label>
+            <input type="date" id="renda-data" class="form-control" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Quem enviou / Origem</label>
+          <input type="text" id="renda-origem" class="form-control" placeholder="Ex: Ajuda do pai, Ajuda da avó, Venda..." required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Valor Recebido (R$)</label>
+          <input type="number" step="0.01" id="renda-valor" class="form-control" placeholder="0,00" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Descrição (Opcional)</label>
+          <input type="text" id="renda-descricao" class="form-control" placeholder="Detalhes...">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-renda-extra', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Entrada</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 9. Modal Nova Dívida -->
+  <div class="modal-overlay" id="modal-divida">
+    <div class="modal-content" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3>Cadastrar Dívida</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-divida', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.saveDivida();">
+        <div class="form-group">
+          <label class="form-label">Credor / Nome da Dívida</label>
+          <input type="text" id="div-credor" class="form-control" placeholder="Ex: Banco X, Empréstimo Y..." required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Valor Total (R$)</label>
+            <input type="number" step="0.01" id="div-total" class="form-control" placeholder="0,00" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Já Pago (R$)</label>
+            <input type="number" step="0.01" id="div-pago" class="form-control" value="0.00">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Observações</label>
+          <input type="text" id="div-desc" class="form-control" placeholder="Condições, prazos...">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-divida', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Cadastrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10. Modal Pagamento de Dívida -->
+  <div class="modal-overlay" id="modal-pagar-divida">
+    <div class="modal-content" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3>Registrar Pagamento</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-pagar-divida', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.savePagamentoDivida();">
+        <input type="hidden" id="pag-divida-id">
+        <p style="font-size: 14px; margin-bottom: 12px;">
+          Credor: <strong id="pag-divida-credor"></strong><br>
+          Saldo devedor atual: <span id="pag-divida-saldo" style="color: var(--danger); font-weight: 700;"></span>
+        </p>
+        <div class="form-group">
+          <label class="form-label">Valor Pago (R$)</label>
+          <input type="number" step="0.01" id="pag-divida-valor" class="form-control" placeholder="0,00" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Observação</label>
+          <input type="text" id="pag-divida-obs" class="form-control" placeholder="Ex: Amortização parcial...">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-pagar-divida', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Confirmar Pagamento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 11. Modal Movimentação Reserva -->
+  <div class="modal-overlay" id="modal-reserva-mov">
+    <div class="modal-content" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3>Movimentação da Reserva</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-reserva-mov', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.saveReservaMov();">
+        <div class="form-group">
+          <label class="form-label">Tipo de Movimentação</label>
+          <select id="res-tipo" class="form-control">
+            <option value="deposito">🟢 Guardar Dinheiro (Depósito na Reserva)</option>
+            <option value="retirada">🔴 Retirar Dinheiro (Saque da Reserva)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Valor (R$)</label>
+          <input type="number" step="0.01" id="res-valor" class="form-control" placeholder="0,00" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Motivo / Descrição</label>
+          <input type="text" id="res-desc" class="form-control" placeholder="Ex: Sobra do mês, emergência médica...">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-reserva-mov', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Registrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 12. Modal Fatura do Cartão (PDF e WhatsApp) -->
+  <div class="modal-overlay" id="modal-fatura-card">
+    <div class="modal-content" style="max-width: 480px;">
+      <div class="modal-header">
+        <h3>💳 Fatura em PDF</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-fatura-card', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.downloadFaturaPDF();">
+        <div class="form-group">
+          <label class="form-label">Forma de Pagamento (Crédito)</label>
+          <select id="fatura-cartao-id" class="form-control" onchange="App.onFaturaCartaoChange()">
+            <!-- Rendered dynamically -->
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Tipo de Período</label>
+          <select id="fatura-tipo-periodo" class="form-control" onchange="App.onFaturaTipoPeriodoChange()">
+            <option value="mes">Mês de Referência Selecionado</option>
+            <option value="ciclo">Ciclo da Fatura (pelo dia de fechamento)</option>
+            <option value="datas">Intervalo de Datas Personalizado</option>
+          </select>
+        </div>
+
+        <!-- Opção Mês -->
+        <div id="fatura-opt-mes" class="form-group">
+          <label class="form-label">Mês de Referência</label>
+          <input type="text" id="fatura-mes-ref" class="form-control" readonly>
+        </div>
+
+        <!-- Opção Ciclo -->
+        <div id="fatura-opt-ciclo" class="form-group" style="display: none;">
+          <label class="form-label">Ciclo da Fatura</label>
+          <input type="text" id="fatura-ciclo-desc" class="form-control" readonly>
+          <small id="fatura-ciclo-hint" style="color: var(--text-muted); font-size: 11px;"></small>
+        </div>
+
+        <!-- Opção Datas -->
+        <div id="fatura-opt-datas" class="form-row" style="display: none;">
+          <div class="form-group">
+            <label class="form-label">Data Inicial</label>
+            <input type="date" id="fatura-data-ini" class="form-control">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Data Final</label>
+            <input type="date" id="fatura-data-fim" class="form-control">
+          </div>
+        </div>
+
+        <div style="background: rgba(30, 41, 59, 0.4); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 16px; font-size: 12px; color: var(--text-muted);">
+          ✨ <strong>PDF A4 profissional:</strong> Destaque grande do total a pagar, lançamentos em ordem cronológica, resumo por categoria e rodapé com numeração de páginas. Pronto para enviar pelo WhatsApp!
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn btn-secondary" onclick="App.copyFaturaWhatsApp()">📱 Copiar Resumo para WhatsApp</button>
+          <button type="submit" class="btn btn-primary">📄 Baixar Fatura em PDF</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 13. Modal Forma de Pagamento -->
+  <div class="modal-overlay" id="modal-forma-pagamento">
+    <div class="modal-content" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3 id="modal-forma-title">Nova Forma de Pagamento</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-forma-pagamento', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.saveFormaPagamento();">
+        <input type="hidden" id="fp-id">
+        <div class="form-group">
+          <label class="form-label">Nome *</label>
+          <input type="text" id="fp-nome" class="form-control" required placeholder="Ex: Nubank Crédito, Pix, Dinheiro...">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Tipo *</label>
+            <select id="fp-tipo" class="form-control" onchange="App.onFormaTipoChange()">
+              <option value="credito">Crédito</option>
+              <option value="debito">Débito</option>
+              <option value="pix">Pix</option>
+              <option value="dinheiro">Dinheiro</option>
+              <option value="vale">Vale</option>
+              <option value="boleto">Boleto</option>
+              <option value="outro">Outro</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Cor</label>
+            <input type="color" id="fp-cor" class="form-control" value="#4f46e5" style="height: 42px; padding: 2px;">
+          </div>
+        </div>
+        <div id="fp-credito-fields" style="display: block;">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Dia de Fechamento</label>
+              <input type="number" id="fp-fechamento" class="form-control" min="1" max="31" placeholder="Opcional (ex: 25)">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Dia de Vencimento</label>
+              <input type="number" id="fp-vencimento" class="form-control" min="1" max="31" placeholder="Opcional (ex: 5)">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Limite (R$, opcional)</label>
+            <input type="number" id="fp-limite" step="0.01" min="0" class="form-control" placeholder="0,00">
+          </div>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-forma-pagamento', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 14. Modal Nova / Editar Compra Futura -->
+  <div class="modal-overlay" id="modal-compra-futura">
+    <div class="modal-content" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3 id="modal-cfut-title">Nova Compra Futura</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-compra-futura', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.saveCompraFutura();">
+        <input type="hidden" id="cfut-id">
+        <div class="form-group">
+          <label class="form-label">Nome do Item *</label>
+          <input type="text" id="cfut-nome" class="form-control" required placeholder="Ex: Cadeira ergonômica, Fone Bluetooth...">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Valor Estimado (R$) *</label>
+            <input type="number" step="0.01" min="0" id="cfut-valor" class="form-control" required placeholder="0,00">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Mês Previsto (opcional)</label>
+            <input type="month" id="cfut-mes" class="form-control">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Prioridade (opcional)</label>
+            <select id="cfut-prioridade" class="form-control">
+              <option value="">Sem prioridade</option>
+              <option value="alta">Alta</option>
+              <option value="media">Média</option>
+              <option value="baixa">Baixa</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Link (opcional, http/https)</label>
+            <input type="url" id="cfut-link" class="form-control" placeholder="https://...">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Observação (opcional)</label>
+          <input type="text" id="cfut-obs" class="form-control" placeholder="Detalhes, modelo, loja...">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-compra-futura', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 15. Modal Marcar Compra Futura como Comprada -->
+  <div class="modal-overlay" id="modal-comprar-futura">
+    <div class="modal-content" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3>✅ Marcar como Comprado</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-comprar-futura', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); App.confirmarCompraFutura();">
+        <input type="hidden" id="comprar-id">
+        <p style="font-size: 14px; margin-bottom: 14px;">
+          Item: <strong id="comprar-nome-display"></strong>
+        </p>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Valor Final (R$) *</label>
+            <input type="number" step="0.01" min="0.01" id="comprar-valor" class="form-control" required placeholder="0,00">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Data da Compra *</label>
+            <input type="date" id="comprar-data" class="form-control" required>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Categoria *</label>
+            <select id="comprar-categoria" class="form-control" required></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Forma de Pagamento *</label>
+            <select id="comprar-cartao" class="form-control" required onchange="App.onComprarCartaoChange()"></select>
+          </div>
+        </div>
+        <div id="comprar-parcelas-wrapper" style="display: none; background: rgba(15, 23, 42, 0.4); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); margin-bottom: 14px;">
+          <label class="checkbox-group">
+            <input type="checkbox" id="comprar-parcelado" onchange="App.onComprarParceladoChange()">
+            <span><strong>Parcelar?</strong></span>
+          </label>
+          <div id="comprar-parcelas-options" style="display: none; margin-top: 10px;">
+            <div class="form-row">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label">Nº de Parcelas (2 a 24)</label>
+                <input type="number" id="comprar-num-parcelas" class="form-control" min="2" max="24" value="2">
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label">O valor final é:</label>
+                <select id="comprar-tipo-valor" class="form-control">
+                  <option value="total">Valor total da compra</option>
+                  <option value="parcela">Valor de cada parcela</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-comprar-futura', false)">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Confirmar Compra</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="/js/api.js"></script>
+  <script src="/js/charts.js"></script>
+  <script src="/js/app.js"></script>
+
+  <!-- PWA Service Worker Registration -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js')
+          .then(reg => console.log('PWA ServiceWorker registrado com sucesso:', reg.scope))
+          .catch(err => console.log('Falha ao registrar PWA ServiceWorker:', err));
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <rect width="960" height="540" fill="#0f172a"/>
+  <rect x="230" y="30" width="500" height="480" rx="14" fill="#1e293b" stroke="#334155"/>
+  <text x="260" y="72" fill="#f8fafc" font-family="sans-serif" font-size="20" font-weight="bold">⚡ Lançamento Rápido (Demo)</text>
+  <text x="260" y="94" fill="#94a3b8" font-family="sans-serif" font-size="12">Registre suas compras do dia a dia em segundos</text>
+
+  <text x="260" y="132" fill="#cbd5e1" font-family="sans-serif" font-size="13">Valor (R$) *</text>
+  <rect x="260" y="142" width="440" height="54" rx="8" fill="#0f172a" stroke="#4f46e5"/>
+  <text x="280" y="176" fill="#818cf8" font-family="sans-serif" font-size="20" font-weight="bold">R$</text>
+  <text x="320" y="176" fill="#f8fafc" font-family="sans-serif" font-size="22" font-weight="bold">150,00</text>
+
+  <text x="260" y="224" fill="#cbd5e1" font-family="sans-serif" font-size="13">Categoria *</text>
+  <rect x="260" y="234" width="210" height="40" rx="6" fill="#0f172a" stroke="#334155"/>
+  <text x="275" y="259" fill="#f8fafc" font-family="sans-serif" font-size="13">Mercado</text>
+
+  <text x="490" y="224" fill="#cbd5e1" font-family="sans-serif" font-size="13">Forma de Pagamento *</text>
+  <rect x="490" y="234" width="210" height="40" rx="6" fill="#0f172a" stroke="#334155"/>
+  <text x="505" y="259" fill="#f8fafc" font-family="sans-serif" font-size="13">Cartão Exemplo (Crédito)</text>
+
+  <rect x="260" y="290" width="440" height="74" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="275" y="314" fill="#f8fafc" font-family="sans-serif" font-size="13" font-weight="bold">☑ Parcelar?</text>
+  <text x="275" y="344" fill="#94a3b8" font-family="sans-serif" font-size="12">Nº de Parcelas: 3  •  Valor informado é: Valor total da compra</text>
+
+  <text x="260" y="394" fill="#cbd5e1" font-family="sans-serif" font-size="13">Descrição / Observação</text>
+  <rect x="260" y="404" width="440" height="38" rx="6" fill="#0f172a" stroke="#334155"/>
+  <text x="275" y="428" fill="#94a3b8" font-family="sans-serif" font-size="13">Ex: Mercado, Padaria, Farmácia...</text>
+
+  <rect x="260" y="456" width="440" height="42" rx="8" fill="#4f46e5"/>
+  <text x="480" y="482" fill="#ffffff" font-family="sans-serif" font-size="14" font-weight="bold" text-anchor="middle">💾 SALVAR LANÇAMENTO</text>
+</svg>

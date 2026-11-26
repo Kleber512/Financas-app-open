@@ -1,0 +1,39 @@
+# ========================================================
+# .gitignore - Minhas Finanças
+# ========================================================
+
+# 1. Arquivos de banco de dados SQLite (dados pessoais)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.db.bak*
+
+# 2. Arquivos de variáveis de ambiente e segredos locais
+.env
+.env.local
+.env.*.local
+
+# 3. Pasta de backups (diários e manuais)
+backups/
+
+# 4. Ambiente virtual Python (venv)
+venv/
+.venv/
+env/
+
+# 5. Arquivos temporários e caches do Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# 5. Arquivos de sistema operacional e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

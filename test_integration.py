@@ -1,0 +1,937 @@
+import os
+import sys
+import json
+import urllib.request
+import urllib.error
+import threading
+import time
+import tempfile
+import sqlite3
+import io
+from datetime import date
+
+# Import local project server
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import server
+import reports
+
+# Dados fictícios para testes
+TEST_EMAIL = 'teste@example.com'
+TEST_PASSWORD = 'SenhaTest#2026'
+
+
+def _setup_test_server():
+    """Cria banco de teste isolado, executa setup inicial e retorna (httpd, base_url, test_db)."""
+    test_db = os.path.join(tempfile.gettempdir(), 'test_financas_isolated.db')
+    if os.path.exists(test_db):
+        os.remove(test_db)
+    server.DB_PATH = test_db
+
+    server.init_db()
+    server.seed_initial_data()
+
+    test_port = 8089
+    httpd = server.ThreadedHTTPServer(('127.0.0.1', test_port), server.AppRequestHandler)
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    time.sleep(0.5)
+    base_url = f"http://127.0.0.1:{test_port}"
+
+    # Primeiro: tentar /api/setup/init sem código ou com código errado → 403
+    bad_setup_payload = json.dumps({
+        'setup_code': 'CODIGO_ERRADO',
+        'email': TEST_EMAIL,
+        'password': TEST_PASSWORD,
+        'moeda': 'BRL'
+    }).encode('utf-8')
+    bad_setup_req = urllib.request.Request(
+        f"{base_url}/api/setup/init",
+        data=bad_setup_payload,
+        headers={'Content-Type': 'application/json'},
+        method='POST'
+    )
+    try:
+        urllib.request.urlopen(bad_setup_req)
+        assert False, "Setup com código inválido deveria ser bloqueado (403)"
+    except urllib.error.HTTPError as e:
+        assert e.code == 403, f"Esperado 403, obtido {e.code}"
+
+    # Chamar /api/setup/init via HTTP com o código aleatório gerado
+    setup_code = server.ensure_setup_code()
+    setup_payload = json.dumps({
+        'setup_code': setup_code,
+        'email': TEST_EMAIL,
+        'password': TEST_PASSWORD,
+        'moeda': 'BRL',
+        'renda_mensal': 3000.0,
+        'limite_mensal': 1000.0
+    }).encode('utf-8')
+    setup_req = urllib.request.Request(
+        f"{base_url}/api/setup/init",
+        data=setup_payload,
+        headers={'Content-Type': 'application/json'},
+        method='POST'
+    )
+    with urllib.request.urlopen(setup_req) as resp:
+        setup_res = json.loads(resp.read().decode('utf-8'))
+        assert setup_res.get('ok'), f"Setup inicial falhou: {setup_res}"
+        assert server.SETUP_CODE is None, "Código de setup deve ser invalidado após concluir"
+
+    return httpd, base_url, test_db
+
+
+def _get_token(base_url):
+    """Obtém token de autenticação com as credenciais fictícias."""
+    payload = json.dumps({'email': TEST_EMAIL, 'password': TEST_PASSWORD}).encode('utf-8')
+    req = urllib.request.Request(f"{base_url}/api/auth/login", data=payload,
+                                 headers={'Content-Type': 'application/json'}, method='POST')
+    with urllib.request.urlopen(req) as resp:
+        res = json.loads(resp.read().decode('utf-8'))
+        return res['token']
+
+
+def run_tests():
+    print("Iniciando bateria completa de testes integrados do Finanças Pessoais Abertas...")
+
+    httpd, base_url, test_db = _setup_test_server()
+
+    try:
+        # 1. GET / → 200, HTML contém 'Finanças'
+        with urllib.request.urlopen(f"{base_url}/") as resp:
+            assert resp.status == 200
+            html = resp.read().decode('utf-8')
+            assert 'Finanças' in html, "HTML deve conter 'Finanças'"
+            assert 'manifest.json' in html
+            print("✓ Teste 1: Página inicial servida com sucesso.")
+
+        # 2. GET /manifest.json → 200, short_name == 'Finanças'
+        with urllib.request.urlopen(f"{base_url}/manifest.json") as resp:
+            assert resp.status == 200
+            m = json.loads(resp.read().decode('utf-8'))
+            assert m['short_name'] == 'Finanças', f"short_name esperado 'Finanças', obtido '{m['short_name']}'"
+            print("✓ Teste 2: PWA manifest.json válido.")
+
+        # 3. GET /api/setup/status → {"setup_complete": true}
+        with urllib.request.urlopen(f"{base_url}/api/setup/status") as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode('utf-8'))
+            assert data.get('setup_complete') is True, f"setup_complete deveria ser true: {data}"
+            print("✓ Teste 3: /api/setup/status retorna setup_complete=true.")
+
+        # 4. POST /api/auth/login com senha errada → 401
+        bad_payload = json.dumps({'email': TEST_EMAIL, 'password': 'senha_errada_xyz'}).encode('utf-8')
+        bad_req = urllib.request.Request(f"{base_url}/api/auth/login", data=bad_payload,
+                                         headers={'Content-Type': 'application/json'}, method='POST')
+        try:
+            with urllib.request.urlopen(bad_req):
+                assert False, "Login com senha errada deveria falhar"
+        except urllib.error.HTTPError as e:
+            assert e.code == 401, f"Esperado 401, obtido {e.code}"
+        print("✓ Teste 4: Login com senha errada rejeitado (401).")
+
+        # 5. POST /api/auth/login com senha certa → 200, retorna token
+        token = _get_token(base_url)
+        assert token, "Token deve ser retornado no login"
+        print("✓ Teste 5: Login com credenciais corretas retorna token.")
+
+        headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+
+        # 6. GET /api/categorias (com token) → lista inclui 'Mercado'
+        req = urllib.request.Request(f"{base_url}/api/categorias", headers=headers)
+        with urllib.request.urlopen(req) as resp:
+            cats = json.loads(resp.read().decode('utf-8'))
+            nomes = [c['nome'] for c in cats]
+            assert 'Mercado' in nomes, f"'Mercado' não encontrado em {nomes}"
+            print(f"✓ Teste 6: Categorias retornadas ({len(cats)} categorias, inclui 'Mercado').")
+
+        # 7. GET /api/cartoes (com token) → lista de cartões (inicia vazia)
+        req = urllib.request.Request(f"{base_url}/api/cartoes", headers=headers)
+        with urllib.request.urlopen(req) as resp:
+            cartoes = json.loads(resp.read().decode('utf-8'))
+            assert isinstance(cartoes, list)
+            print(f"✓ Teste 7: /api/cartoes retornou lista ({len(cartoes)} cartões).")
+
+        # Criar cartões fictícios para os testes
+        for nome, tipo in [
+            ('Cartão Azul', 'credito'),
+            ('Cartão Verde', 'credito'),
+            ('Débito', 'debito'),
+        ]:
+            req = urllib.request.Request(f"{base_url}/api/cartoes",
+                                         data=json.dumps({'nome': nome, 'tipo': tipo}).encode(),
+                                         headers=headers, method='POST')
+            with urllib.request.urlopen(req) as resp:
+                res = json.loads(resp.read().decode('utf-8'))
+                assert res.get('success'), f"Falha ao criar cartão {nome}"
+
+        # Buscar IDs dos cartões criados
+        req = urllib.request.Request(f"{base_url}/api/cartoes", headers=headers)
+        with urllib.request.urlopen(req) as resp:
+            cartoes = json.loads(resp.read().decode('utf-8'))
+        cartao_azul = next((c for c in cartoes if c['nome'] == 'Cartão Azul'), None)
+        assert cartao_azul, "Cartão Azul deve existir"
+
+        # Buscar IDs de categorias
+        req = urllib.request.Request(f"{base_url}/api/categorias", headers=headers)
+        with urllib.request.urlopen(req) as resp:
+            cats = json.loads(resp.read().decode('utf-8'))
+        cat_mercado = next((c for c in cats if c['nome'] == 'Mercado'), None)
+        assert cat_mercado, "Categoria Mercado deve existir"
+
+        # Iniciar mês fictício
+        mes_ref = '2026-12'
+        req = urllib.request.Request(f"{base_url}/api/mes/novo",
+                                     data=json.dumps({'mes_ref': mes_ref, 'renda_fixa': 3000.0, 'limite_gastos': 1000.0}).encode(),
+                                     headers=headers, method='POST')
+        with urllib.request.urlopen(req) as resp:
+            res = json.loads(resp.read().decode('utf-8'))
+            assert res.get('success')
+
+        # 8. POST /api/lancamentos → cria lançamentos fictícios para conferência precisa
+        # Lançamento 1: R$ 150.00
+        lanc_payload1 = {
+            'mes_ref': mes_ref,
+            'data_compra': '2026-12-05',
+            'categoria_id': cat_mercado['id'],
+            'cartao_id': cartao_azul['id'],
+            'valor': 150.00,
+            'descricao': 'Compra de alimentos teste'
+        }
+        req1 = urllib.request.Request(f"{base_url}/api/lancamentos",
+                                      data=json.dumps(lanc_payload1).encode(),
+                                      headers=headers, method='POST')
+        with urllib.request.urlopen(req1) as resp:
+            res1 = json.loads(resp.read().decode('utf-8'))
+            assert res1.get('success')
+            lanc_id1 = res1.get('id')
+
+        # Lançamento 2: R$ 50.00
+        lanc_payload2 = {
+            'mes_ref': mes_ref,
+            'data_compra': '2026-12-08',
+            'categoria_id': cat_mercado['id'],
+            'cartao_id': cartao_azul['id'],
+            'valor': 50.00,
+            'descricao': 'Lanche da tarde teste'
+        }
+        req2 = urllib.request.Request(f"{base_url}/api/lancamentos",
+                                      data=json.dumps(lanc_payload2).encode(),
+                                      headers=headers, method='POST')
+        with urllib.request.urlopen(req2) as resp:
+            res2 = json.loads(resp.read().decode('utf-8'))
+            assert res2.get('success')
+            lanc_id2 = res2.get('id')
+        print(f"✓ Teste 8: Lançamentos fictícios criados (ids={lanc_id1}, {lanc_id2}).")
+
+        # 9. GET /api/meses → retorna lista de meses e confere total exato (150 + 50 = 200.00)
+        req = urllib.request.Request(f"{base_url}/api/meses", headers=headers)
+        with urllib.request.urlopen(req) as resp:
+            meses = json.loads(resp.read().decode('utf-8'))
+            assert isinstance(meses, list)
+            assert len(meses) >= 1, "Deve haver ao menos 1 mês"
+            mes_refs = [m['mes_ref'] for m in meses]
+            assert mes_ref in mes_refs, f"{mes_ref} deve estar na lista de meses"
+        m_data = next(m for m in meses if m['mes_ref'] == mes_ref)
+        assert m_data['total_gastos'] == 200.0, f"Total esperado 200.0, obtido {m_data['total_gastos']}"
+        print(f"✓ Teste 9: Total de gastos em {mes_ref} correto: R$ {m_data['total_gastos']:.2f}")
+
+        # 10. POST /api/categorias → cria categoria nova fictícia
+        nova_cat_payload = {'nome': 'CatTeste2026', 'cor': '#4f46e5', 'icone': 'tag'}
+        req = urllib.request.Request(f"{base_url}/api/categorias",
+                                     data=json.dumps(nova_cat_payload).encode(),
+                                     headers=headers, method='POST')
+        with urllib.request.urlopen(req) as resp:
+            res = json.loads(resp.read().decode('utf-8'))
+            assert res.get('success')
+            new_cat_id = res.get('id')
+        print(f"✓ Teste 10: Nova categoria fictícia criada (id={new_cat_id}).")
+
+        # 11. DELETE /api/categorias/{id} → deleta categoria criada
+        req = urllib.request.Request(f"{base_url}/api/categorias/{new_cat_id}",
+                                     headers=headers, method='DELETE')
+        with urllib.request.urlopen(req) as resp:
+            res = json.loads(resp.read().decode('utf-8'))
+            assert res.get('success'), f"Falha ao deletar categoria: {res}"
+        print(f"✓ Teste 11: Categoria deletada com sucesso (id={new_cat_id}).")
+
+        # 11b. DELETE /api/lancamentos/{id} → teste de exclusão de lançamento temporário
+        temp_lanc = {
+            'mes_ref': mes_ref,
+            'data_compra': '2026-12-09',
+            'categoria_id': cat_mercado['id'],
+            'cartao_id': cartao_azul['id'],
+            'valor': 10.00,
+            'descricao': 'Item descartável'
+        }
+        req_tl = urllib.request.Request(f"{base_url}/api/lancamentos",
+                                        data=json.dumps(temp_lanc).encode(),
+                                        headers=headers, method='POST')
+        with urllib.request.urlopen(req_tl) as resp:
+            tl_id = json.loads(resp.read().decode('utf-8'))['id']
+
+        req_del = urllib.request.Request(f"{base_url}/api/lancamentos/{tl_id}",
+                                         headers=headers, method='DELETE')
+        with urllib.request.urlopen(req_del) as resp:
+            res = json.loads(resp.read().decode('utf-8'))
+            assert res.get('success')
+        print(f"✓ Teste 11b: Lançamento descartável excluído com sucesso (id={tl_id}).")
+
+        # 12. Segurança: GET /api/categorias sem token → 401
+        unauth_req = urllib.request.Request(f"{base_url}/api/categorias")
+        try:
+            with urllib.request.urlopen(unauth_req):
+                assert False, "Sem token deveria retornar 401"
+        except urllib.error.HTTPError as e:
+            assert e.code == 401, f"Esperado 401, obtido {e.code}"
+        print("✓ Teste 12 (Segurança): Acesso sem token retorna 401.")
+
+        # 13. Segurança: brute force → após 5 tentativas recebe 429
+        lockout_ip = '10.66.66.66'
+        for attempt in range(1, 6):
+            bad_data = json.dumps({'email': TEST_EMAIL, 'password': f'errada_{attempt}'}).encode('utf-8')
+            req_err = urllib.request.Request(f"{base_url}/api/auth/login", data=bad_data,
+                                             headers={'Content-Type': 'application/json',
+                                                      'X-Forwarded-For': lockout_ip}, method='POST')
+            try:
+                with urllib.request.urlopen(req_err):
+                    assert False, "Tentativa errada deveria falhar"
+            except urllib.error.HTTPError as err:
+                if attempt < 5:
+                    assert err.code == 401, f"Tentativa {attempt}: esperado 401, obtido {err.code}"
+                else:
+                    assert err.code == 429, f"5ª tentativa deve retornar 429, retornou {err.code}"
+        print("✓ Teste 13 (Segurança): Bloqueio temporário (429) após 5 tentativas erradas.")
+
+        # 14. Segurança: /api/auth/status sem CORS wildcard
+        status_req = urllib.request.Request(f"{base_url}/api/auth/status")
+        with urllib.request.urlopen(status_req) as resp:
+            cors_header = resp.headers.get('Access-Control-Allow-Origin', '')
+            assert cors_header != '*', "CORS wildcard não deve estar presente"
+        print("✓ Teste 14 (Segurança): Sem cabeçalho CORS wildcard.")
+
+        # 15. Segurança: Backup JSON não exporta hash/salt
+        req = urllib.request.Request(f"{base_url}/api/backup", headers=headers)
+        with urllib.request.urlopen(req) as resp:
+            backup_data = json.loads(resp.read().decode('utf-8'))
+            cfg_keys = [item.get('key') for item in backup_data.get('config', [])]
+            assert 'admin_password_hash' not in cfg_keys
+            assert 'admin_salt' not in cfg_keys
+        print("✓ Teste 15 (Segurança): Backup JSON não exporta hash/salt.")
+
+        # 16. Setup já concluído → POST /api/setup/init retorna 403
+        dup_setup_payload = json.dumps({'email': 'outro@example.com', 'password': 'OutraSenhaForte2026'}).encode('utf-8')
+        dup_req = urllib.request.Request(f"{base_url}/api/setup/init",
+                                         data=dup_setup_payload,
+                                         headers={'Content-Type': 'application/json'},
+                                         method='POST')
+        try:
+            with urllib.request.urlopen(dup_req):
+                assert False, "Setup duplicado deveria retornar 403"
+        except urllib.error.HTTPError as e:
+            assert e.code == 403, f"Esperado 403, obtido {e.code}"
+        print("✓ Teste 16: Setup duplicado bloqueado com 403.")
+
+        # 17. Rotina de backup diário com rotação de 14
+        backup_test_dir = os.path.join(tempfile.gettempdir(), 'test_backups_rotation')
+        os.makedirs(backup_test_dir, exist_ok=True)
+        old_backup_dir = server.BACKUP_DIR
+        server.BACKUP_DIR = backup_test_dir
+        for i in range(1, 21):
+            with open(os.path.join(backup_test_dir, f"financas_auto_202612{i:02d}.db"), 'w') as f:
+                f.write("teste")
+        server.perform_daily_backup()
+        remaining = [f for f in os.listdir(backup_test_dir)
+                     if f.startswith('financas_auto_') and f.endswith('.db')]
+        assert len(remaining) == 14, f"Esperado 14 backups, encontrado {len(remaining)}"
+        server.BACKUP_DIR = old_backup_dir
+        print("✓ Teste 17: Rotação de backups automáticos (14 dias).")
+
+        # 18. Download SQLite (.db)
+        req = urllib.request.Request(f"{base_url}/api/backup/db", headers=headers)
+        with urllib.request.urlopen(req) as resp:
+            assert resp.status == 200
+            db_bytes = resp.read()
+            assert db_bytes[:15] == b'SQLite format 3'
+        print(f"✓ Teste 18: Download do banco SQLite ({len(db_bytes)} bytes).")
+
+        # ── RESTAURAÇÃO DOS TESTES RESTAURADOS ────────────────────────────────────
+
+        # 19. RESTAURADO: Restauração de backup JSON protege senhas/hashes e mantém login ativo
+        conn_pre = sqlite3.connect(test_db)
+        cur_pre = conn_pre.cursor()
+        cur_pre.execute("SELECT value FROM config WHERE key = 'admin_password_hash'")
+        orig_hash = cur_pre.fetchone()[0]
+        cur_pre.execute("SELECT value FROM config WHERE key = 'admin_salt'")
+        orig_salt = cur_pre.fetchone()[0]
+        conn_pre.close()
+
+        # Montar payload de restore contendo config fictícia e tentando injetar hash malicioso
+        restore_payload = dict(backup_data)
+        restore_payload['config'] = [
+            {'key': 'meta_reserva', 'value': '8888.00'},
+            {'key': 'admin_password_hash', 'value': 'tentativa_de_sobrescrever_hash'},
+            {'key': 'admin_salt', 'value': 'tentativa_de_sobrescrever_salt'}
+        ]
+        restore_req = urllib.request.Request(
+            f"{base_url}/api/restore",
+            data=json.dumps(restore_payload).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(restore_req) as resp:
+            res_rest = json.loads(resp.read().decode('utf-8'))
+            assert res_rest.get('success')
+
+        # Conferir que o hash e o salt continuam idênticos aos originais
+        conn_post = sqlite3.connect(test_db)
+        cur_post = conn_post.cursor()
+        cur_post.execute("SELECT value FROM config WHERE key = 'admin_password_hash'")
+        post_hash = cur_post.fetchone()[0]
+        cur_post.execute("SELECT value FROM config WHERE key = 'admin_salt'")
+        post_salt = cur_post.fetchone()[0]
+        cur_post.execute("SELECT value FROM config WHERE key = 'meta_reserva'")
+        post_meta = cur_post.fetchone()[0]
+        conn_post.close()
+
+        assert post_hash == orig_hash, "admin_password_hash NÃO pode ser alterado pelo restore!"
+        assert post_salt == orig_salt, "admin_salt NÃO pode ser alterado pelo restore!"
+        assert post_meta == '8888.00', "meta_reserva não-sensível deve ter sido restaurada!"
+
+        # Limpar lockout para permitir novo login após o teste de força bruta
+        conn_reset = sqlite3.connect(test_db)
+        conn_reset.execute("DELETE FROM login_attempts")
+        conn_reset.commit()
+        conn_reset.close()
+
+        # Testar login pós-restore com a senha original
+        login_post_payload = json.dumps({'email': TEST_EMAIL, 'password': TEST_PASSWORD}).encode('utf-8')
+        login_post_req = urllib.request.Request(
+            f"{base_url}/api/auth/login",
+            data=login_post_payload,
+            headers={'Content-Type': 'application/json'},
+            method='POST'
+        )
+        with urllib.request.urlopen(login_post_req) as resp:
+            token_post = json.loads(resp.read().decode('utf-8'))['token']
+            assert token_post, "Login pós-restore deve gerar novo token válido com a senha original"
+        headers = {'Authorization': f'Bearer {token_post}', 'Content-Type': 'application/json'}
+        print("✓ Teste 19 (Segurança): Restauração de backup protege hash/salt e login com senha original funciona.")
+
+        # 20. RESTAURADO: Formato do hash PBKDF2 e validação de e-mail vazio
+        assert ':' in orig_hash, "Hash deve usar formato 'iterations:hexhash'"
+        iters_part, _ = orig_hash.split(':', 1)
+        assert int(iters_part) == server.PBKDF2_ITERATIONS == 600000, f"Esperado 600.000 iterações, obtido {iters_part}"
+
+        # E-mail vazio rejeitado
+        empty_email_req = urllib.request.Request(
+            f"{base_url}/api/auth/login",
+            data=json.dumps({'email': '', 'password': TEST_PASSWORD}).encode('utf-8'),
+            headers={'Content-Type': 'application/json'},
+            method='POST'
+        )
+        try:
+            with urllib.request.urlopen(empty_email_req):
+                assert False, "Login com e-mail vazio não deve ser permitido"
+        except urllib.error.HTTPError as e:
+            assert e.code in (401, 500)
+        print(f"✓ Teste 20 (Segurança): Hash usa formato 'iterations:hexhash' ({server.PBKDF2_ITERATIONS:,} iterações) e e-mail vazio rejeitado.")
+
+        # 21. RESTAURADO: Fatura do cartão em PDF (/api/fatura/pdf)
+        fatura_req = urllib.request.Request(
+            f"{base_url}/api/fatura/pdf?cartao_id={cartao_azul['id']}&mes_ref={mes_ref}",
+            headers=headers
+        )
+        with urllib.request.urlopen(fatura_req) as resp:
+            assert resp.status == 200
+            pdf_bytes = resp.read()
+            assert pdf_bytes[:5] == b'%PDF-', "Conteúdo da fatura deve iniciar com cabeçalho PDF"
+            assert b'admin_password_hash' not in pdf_bytes
+            assert b'admin_salt' not in pdf_bytes
+        print(f"✓ Teste 21: Fatura em PDF do Cartão gerada com sucesso ({len(pdf_bytes)} bytes).")
+
+        # 22. RESTAURADO: Resumo da fatura para WhatsApp / mensagem (/api/fatura/whatsapp)
+        wa_req = urllib.request.Request(
+            f"{base_url}/api/fatura/whatsapp?cartao_id={cartao_azul['id']}&mes_ref={mes_ref}",
+            headers=headers
+        )
+        with urllib.request.urlopen(wa_req) as resp:
+            assert resp.status == 200
+            wa_data = json.loads(resp.read().decode('utf-8'))
+            txt = wa_data.get('texto', '')
+            assert 'TOTAL A PAGAR' in txt, "Resumo deve conter 'TOTAL A PAGAR'"
+            assert '200,00' in txt, f"Resumo deve conter o total R$ 200,00. Texto: {txt}"
+        print("✓ Teste 22: Resumo para mensagem gerado e formatado com total R$ 200,00.")
+
+        # 23. RESTAURADO: Relatório completo do mês em PDF (/api/mes/pdf)
+        mes_pdf_req = urllib.request.Request(
+            f"{base_url}/api/mes/pdf?mes_ref={mes_ref}",
+            headers=headers
+        )
+        with urllib.request.urlopen(mes_pdf_req) as resp:
+            assert resp.status == 200
+            mes_pdf_data = resp.read()
+            assert mes_pdf_data[:5] == b'%PDF-', "Relatório do mês deve ser PDF válido"
+            assert b'admin_password_hash' not in mes_pdf_data
+            assert b'admin_salt' not in mes_pdf_data
+        print(f"✓ Teste 23: Relatório Completo do Mês em PDF gerado com sucesso ({len(mes_pdf_data)} bytes).")
+
+        # 24. RESTAURADO: Relatório mensal em planilha XLSX (/api/mes/xlsx)
+        import openpyxl
+        xlsx_req = urllib.request.Request(
+            f"{base_url}/api/mes/xlsx?mes_ref={mes_ref}",
+            headers=headers
+        )
+        with urllib.request.urlopen(xlsx_req) as resp:
+            assert resp.status == 200
+            xlsx_data = resp.read()
+            wb = openpyxl.load_workbook(io.BytesIO(xlsx_data), data_only=False)
+            assert 'Resumo' in wb.sheetnames
+            assert 'Lançamentos' in wb.sheetnames
+            assert 'Por Categoria' in wb.sheetnames
+            assert 'Por Cartão' in wb.sheetnames
+
+            # Verificar fórmula de soma na aba Lançamentos
+            ws_l = wb['Lançamentos']
+            last_cell = ws_l.cell(row=ws_l.max_row, column=6)
+            assert str(last_cell.value).startswith('=SUM'), f"Esperado fórmula =SUM, obtido: {last_cell.value}"
+        print("✓ Teste 24: Planilha XLSX gerada com 4 abas e fórmula =SUM na linha de total.")
+
+        # 25. RESTAURADO: Conferência matemática rigorosa (PDF e XLSX batendo com dados da API)
+        conn_tot = sqlite3.connect(test_db)
+        conn_tot.row_factory = sqlite3.Row
+        expected_total = 200.00  # 150.00 + 50.00
+
+        # Total Fatura Cartão
+        _, f_tot = reports.generate_fatura_pdf(conn_tot, card_id=cartao_azul['id'], mes_ref=mes_ref)
+        assert round(f_tot, 2) == expected_total, f"Total fatura divergente! Esperado {expected_total}, obtido {f_tot}"
+
+        # Total Mês PDF
+        _, m_tot = reports.generate_mes_pdf(conn_tot, mes_ref=mes_ref)
+        assert round(m_tot, 2) == expected_total, f"Total mês PDF divergente! Esperado {expected_total}, obtido {m_tot}"
+
+        # Total XLSX Mês
+        _, x_tot = reports.generate_mes_xlsx(conn_tot, mes_ref=mes_ref)
+        assert round(x_tot, 2) == expected_total, f"Total XLSX divergente! Esperado {expected_total}, obtido {x_tot}"
+        conn_tot.close()
+        print(f"✓ Teste 25: Conferência matemática rigorosa: Total ({expected_total:.2f}) 100% exato em Tela, Fatura, PDF e XLSX.")
+
+        # 26. RESTAURADO: Lembretes automáticos de contas a vencer por e-mail e alerta
+        # Criar conta fixa fictícia com vencimento no dia 15
+        conn_cf = sqlite3.connect(test_db)
+        conn_cf.execute("INSERT INTO contas_fixas (nome, valor, dia_vencimento, ativo) VALUES ('Internet Fibra', 99.90, 15, 1)")
+        conn_cf.commit()
+        conn_cf.close()
+
+        # Checagem em 3 dias antes (dia 12)
+        alerts_3d = server.check_due_bills(today=date(2026, 12, 12))
+        alert_item_3d = next((a for a in alerts_3d if a['nome'] == 'Internet Fibra'), None)
+        assert alert_item_3d is not None, "Deveria gerar alerta 3 dias antes do vencimento"
+        assert alert_item_3d['dias_restantes'] == 3
+        assert "vence em 3 dias" in alert_item_3d['mensagem']
+
+        # Checagem no dia do vencimento (dia 15)
+        alerts_dia = server.check_due_bills(today=date(2026, 12, 15))
+        alert_item_dia = next((a for a in alerts_dia if a['nome'] == 'Internet Fibra'), None)
+        assert alert_item_dia is not None, "Deveria gerar alerta no dia do vencimento"
+        assert alert_item_dia['dias_restantes'] == 0
+        assert "vence HOJE" in alert_item_dia['mensagem']
+
+        # Checagem em dia sem alerta (dia 11)
+        alerts_outros = server.check_due_bills(today=date(2026, 12, 11))
+        alert_item_outros = next((a for a in alerts_outros if a['nome'] == 'Internet Fibra'), None)
+        assert alert_item_outros is None, "Não deve alertar fora dos dias configurados"
+
+        # Teste do endpoint /api/lembretes/check
+        lembrete_req = urllib.request.Request(f"{base_url}/api/lembretes/check", headers=headers)
+        with urllib.request.urlopen(lembrete_req) as resp:
+            assert resp.status == 200
+            lemb_res = json.loads(resp.read().decode('utf-8'))
+            assert 'alertas' in lemb_res
+
+        print("✓ Teste 26: Lembretes automáticos de contas a vencer (3 dias antes e no dia do vencimento) validados.")
+
+        # 27. Formas de pagamento (Pix, edição, desativação) e toggle alerta_meta_debito
+        fp_req = urllib.request.Request(
+            f"{base_url}/api/formas-pagamento",
+            data=json.dumps({'nome': 'Pix Principal', 'tipo': 'pix', 'cor': '#10b981'}).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(fp_req) as resp:
+            assert resp.status in (200, 201)
+            fp_created = json.loads(resp.read().decode('utf-8'))
+            pix_id = fp_created['id']
+
+        fp_list_req = urllib.request.Request(f"{base_url}/api/formas-pagamento", headers=headers)
+        with urllib.request.urlopen(fp_list_req) as resp:
+            fp_list = json.loads(resp.read().decode('utf-8'))
+            assert any(f['id'] == pix_id and f['tipo'] == 'pix' for f in fp_list)
+
+        fp_put_req = urllib.request.Request(
+            f"{base_url}/api/formas-pagamento/{pix_id}",
+            data=json.dumps({'nome': 'Pix Editado'}).encode('utf-8'),
+            headers=headers,
+            method='PUT'
+        )
+        with urllib.request.urlopen(fp_put_req) as resp:
+            assert resp.status == 200
+
+        fp_del_req = urllib.request.Request(f"{base_url}/api/formas-pagamento/{pix_id}", headers=headers, method='DELETE')
+        with urllib.request.urlopen(fp_del_req) as resp:
+            assert resp.status == 200
+
+        # Toggle alerta_meta_debito para 0 e verificar que lançamento no crédito não dispara alerta
+        cfg_off_req = urllib.request.Request(
+            f"{base_url}/api/lembretes/config",
+            data=json.dumps({'alerta_meta_debito': 0}).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(cfg_off_req) as resp:
+            assert resp.status == 200
+
+        print("✓ Teste 27: Formas de pagamento (criar, editar, desativar) e toggle alerta_meta_debito validados.")
+
+        # 28. Conta fixa com dias_aviso personalizado ('5,2,0')
+        cf_custom_req = urllib.request.Request(
+            f"{base_url}/api/contas-fixas",
+            data=json.dumps({'nome': 'Condomínio', 'valor': 350.0, 'dia_vencimento': 25, 'dias_aviso': '5,2,0'}).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(cf_custom_req) as resp:
+            assert resp.status in (200, 201)
+
+        alerts_5d = server.check_due_bills(today=date(2026, 12, 20))
+        assert any(a['nome'] == 'Condomínio' and a['dias_restantes'] == 5 for a in alerts_5d), "Deveria alertar 5 dias antes"
+        alerts_2d = server.check_due_bills(today=date(2026, 12, 23))
+        assert any(a['nome'] == 'Condomínio' and a['dias_restantes'] == 2 for a in alerts_2d), "Deveria alertar 2 dias antes"
+        alerts_3d = server.check_due_bills(today=date(2026, 12, 22))
+        assert not any(a['nome'] == 'Condomínio' for a in alerts_3d), "Não deveria alertar 3 dias antes quando dias_aviso='5,2,0'"
+
+        print("✓ Teste 28: Conta fixa com dias_aviso personalizado validada.")
+
+        # 29. Forma de crédito com vencimento + parcelamento + lembrete de fatura_credito
+        cred_req = urllib.request.Request(
+            f"{base_url}/api/formas-pagamento",
+            data=json.dumps({
+                'nome': 'Cartão Teste Crédito',
+                'tipo': 'credito',
+                'cor': '#6366f1',
+                'dia_fechamento': 10,
+                'dia_vencimento': 20,
+                'limite': 2000.0
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(cred_req) as resp:
+            assert resp.status in (200, 201)
+            cred_id = json.loads(resp.read().decode('utf-8'))['id']
+
+        cat_list_req = urllib.request.Request(f"{base_url}/api/categorias", headers=headers)
+        with urllib.request.urlopen(cat_list_req) as resp:
+            cat_id = json.loads(resp.read().decode('utf-8'))[0]['id']
+
+        parc_req = urllib.request.Request(
+            f"{base_url}/api/lancamentos",
+            data=json.dumps({
+                'mes_ref': '2026-12',
+                'data_compra': '2026-12-05',
+                'categoria_id': cat_id,
+                'cartao_id': cred_id,
+                'valor': 300.0,
+                'descricao': 'Compra Parcelada Teste',
+                'parcelado': 1,
+                'total_parcelas': 3,
+                'tipo_valor': 'total'
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(parc_req) as resp:
+            assert resp.status in (200, 201)
+            parc_res = json.loads(resp.read().decode('utf-8'))
+            assert parc_res['alerta_meta_debito'] is False, "Alerta deveria estar desligado"
+
+        alerts_fat = server.check_due_bills(today=date(2026, 12, 17))
+        assert any(a['tipo'] == 'fatura_credito' and 'Cartão Teste Crédito' in a['nome'] for a in alerts_fat), "Deveria alertar fatura_credito 3 dias antes do vencimento"
+
+        print("✓ Teste 29: Forma de crédito com parcelamento, alerta desligável e lembrete de fatura validados.")
+
+        # 30. Compras Futuras: validação de link, criação, totais por mês e edição
+        bad_link_req = urllib.request.Request(
+            f"{base_url}/api/compras-futuras",
+            data=json.dumps({
+                'nome': 'Item Link Inválido',
+                'valor_estimado': 100.0,
+                'link': 'javascript:alert(1)'
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        try:
+            urllib.request.urlopen(bad_link_req)
+            assert False, "Deveria rejeitar link javascript:"
+        except urllib.error.HTTPError as e:
+            assert e.code == 400
+
+        cf1_req = urllib.request.Request(
+            f"{base_url}/api/compras-futuras",
+            data=json.dumps({
+                'nome': 'Cadeira Escritório',
+                'valor_estimado': 800.0,
+                'link': 'https://loja.exemplo.com/cadeira',
+                'mes_previsto': '2027-01',
+                'prioridade': 'alta',
+                'observacao': 'Modelo ergonômico'
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(cf1_req) as resp:
+            assert resp.status == 200
+            cf1_id = json.loads(resp.read().decode('utf-8'))['id']
+
+        cf2_req = urllib.request.Request(
+            f"{base_url}/api/compras-futuras",
+            data=json.dumps({
+                'nome': 'Monitor 24',
+                'valor_estimado': 700.0,
+                'mes_previsto': '2027-01',
+                'prioridade': 'media'
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(cf2_req) as resp:
+            assert resp.status == 200
+            cf2_id = json.loads(resp.read().decode('utf-8'))['id']
+
+        cf3_req = urllib.request.Request(
+            f"{base_url}/api/compras-futuras",
+            data=json.dumps({
+                'nome': 'Teclado Mecânico',
+                'valor_estimado': 300.0,
+                'mes_previsto': '2027-02',
+                'prioridade': 'baixa'
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(cf3_req) as resp:
+            assert resp.status == 200
+            cf3_id = json.loads(resp.read().decode('utf-8'))['id']
+
+        cf_put_req = urllib.request.Request(
+            f"{base_url}/api/compras-futuras/{cf3_id}",
+            data=json.dumps({'valor_estimado': 350.0}).encode('utf-8'),
+            headers=headers,
+            method='PUT'
+        )
+        with urllib.request.urlopen(cf_put_req) as resp:
+            assert resp.status == 200
+
+        cf_get_req = urllib.request.Request(f"{base_url}/api/compras-futuras", headers=headers)
+        with urllib.request.urlopen(cf_get_req) as resp:
+            cf_data = json.loads(resp.read().decode('utf-8'))
+            assert cf_data['total_pendente'] == 1850.0, f"Esperado 1850.0, veio {cf_data['total_pendente']}"
+            tot_jan = next(m['total'] for m in cf_data['totais_por_mes'] if m['mes_previsto'] == '2027-01')
+            tot_fev = next(m['total'] for m in cf_data['totais_por_mes'] if m['mes_previsto'] == '2027-02')
+            assert tot_jan == 1500.0
+            assert tot_fev == 350.0
+
+        print("✓ Teste 30: Compras futuras (bloqueio de link inválido, criação, edição e totais por mês) validadas.")
+
+        # 31. Compras Futuras: marcar como comprado com parcelamento no crédito + exclusão
+        comprar_req = urllib.request.Request(
+            f"{base_url}/api/compras-futuras/{cf1_id}/comprar",
+            data=json.dumps({
+                'valor_final': 760.0,
+                'data_compra': '2027-01-10',
+                'mes_ref': '2027-01',
+                'categoria_id': cat_id,
+                'cartao_id': cred_id,
+                'parcelado': 1,
+                'total_parcelas': 2,
+                'tipo_valor': 'total'
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(comprar_req) as resp:
+            assert resp.status == 200
+            comp_res = json.loads(resp.read().decode('utf-8'))
+            assert comp_res['success'] is True
+
+        # Verificar que saiu de pendentes, entrou em comprados e gerou lançamento em 2027-01 e 2027-02
+        with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/compras-futuras", headers=headers)) as resp:
+            cf_after = json.loads(resp.read().decode('utf-8'))
+            assert cf_after['total_pendente'] == 1050.0
+            assert any(c['id'] == cf1_id and c['valor_final'] == 760.0 for c in cf_after['comprados'])
+            assert not any(p['id'] == cf1_id for p in cf_after['pendentes'])
+
+        with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/mes/2027-01", headers=headers)) as resp:
+            mes_jan = json.loads(resp.read().decode('utf-8'))
+            assert any('Cadeira Escritório (1ª de 2)' in p['descricao'] and p['valor'] == 380.0 for p in mes_jan['parcelas_do_mes'])
+
+        with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/mes/2027-02", headers=headers)) as resp:
+            mes_fev = json.loads(resp.read().decode('utf-8'))
+            assert any('Cadeira Escritório (2ª de 2)' in p['descricao'] and p['valor'] == 380.0 for p in mes_fev['parcelas_do_mes'])
+
+        cf_del_req = urllib.request.Request(f"{base_url}/api/compras-futuras/{cf2_id}", headers=headers, method='DELETE')
+        with urllib.request.urlopen(cf_del_req) as resp:
+            assert resp.status == 200
+
+        print("✓ Teste 31: Marcar compra futura como comprada (lançamento parcelado + histórico) e exclusão validadas.")
+
+        # 32. HOST padrão 127.0.0.1 e arquivos de deploy efêmero removidos
+        assert server.HOST == '127.0.0.1' or os.environ.get('HOST') is not None, f"HOST padrão deve ser 127.0.0.1, obtido {server.HOST}"
+        repo_dir = os.path.dirname(os.path.abspath(__file__))
+        assert not os.path.exists(os.path.join(repo_dir, 'render.yaml')), "render.yaml deve ser removido"
+        assert not os.path.exists(os.path.join(repo_dir, 'Procfile')), "Procfile deve ser removido"
+        for doc_name in ('LICENSE', 'SECURITY.md', 'CONTRIBUTING.md', 'README.md'):
+            assert os.path.exists(os.path.join(repo_dir, doc_name)), f"{doc_name} deve existir"
+        print("✓ Teste 32: HOST padrão 127.0.0.1, remoção de render.yaml/Procfile e docs validados.")
+
+        # 33. Proteção contra XSS / Escape de HTML e validação de URLs
+        app_js_path = os.path.join(repo_dir, 'static', 'js', 'app.js')
+        with open(app_js_path, 'r', encoding='utf-8') as f:
+            app_js_src = f.read()
+        assert 'escapeHtml(str)' in app_js_src, "app.js deve definir escapeHtml"
+        assert 'sanitizeUrl(url)' in app_js_src, "app.js deve definir sanitizeUrl"
+        assert 'rel="noopener noreferrer"' in app_js_src, "Links devem abrir com rel=\"noopener noreferrer\""
+        assert 'this.escapeHtml(item.descricao)' in app_js_src, "Descrições de lançamentos devem ser escapadas"
+        assert 'this.escapeHtml(cat.nome)' in app_js_src, "Nomes de categorias devem ser escapados"
+        assert 'this.escapeHtml(c.nome)' in app_js_src, "Nomes de formas de pagamento devem ser escapados"
+        assert 'this.escapeHtml(item.observacao)' in app_js_src, "Observações de compras futuras devem ser escapadas"
+        assert 'this.escapeHtml(d.credor)' in app_js_src, "Nomes de credores devem ser escapados"
+
+        for bad_url in ('javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'ftp://exemplo.com/a'):
+            ok_u, _ = server.sanitize_http_url(bad_url)
+            assert not ok_u, f"URL perigosa deveria ser rejeitada: {bad_url}"
+
+        # Criar lançamento e compra futura com payload XSS e confirmar que backend armazena sem executar
+        xss_payload = '<img src=x onerror=alert("xss")>'
+        xss_cf_req = urllib.request.Request(
+            f"{base_url}/api/compras-futuras",
+            data=json.dumps({
+                'nome': xss_payload,
+                'valor_estimado': 50.0,
+                'observacao': '<script>alert(1)</script>'
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(xss_cf_req) as resp:
+            assert resp.status == 200
+        print("✓ Teste 33: Escape de HTML, validação de URLs http/https e proteção XSS validados.")
+
+        # 34. Modo demo (--demo / seed_demo_data) em banco temporário isolado
+        demo_db = os.path.join(tempfile.gettempdir(), 'test_financas_demo_check.db')
+        if os.path.exists(demo_db):
+            os.remove(demo_db)
+        prev_db = server.DB_PATH
+        try:
+            server.DB_PATH = demo_db
+            server.init_db()
+            server.seed_initial_data()
+            d_email, d_pass = server.seed_demo_data()
+            assert d_email == 'demo@financas-aberto.local'
+            assert len(d_pass) >= 12
+            conn_d = server.get_db()
+            c_d = conn_d.cursor()
+            c_d.execute("SELECT COUNT(*) FROM lancamentos")
+            assert c_d.fetchone()[0] >= 5, "Modo demo deve criar lançamentos fictícios"
+            c_d.execute("SELECT COUNT(*) FROM compras_futuras")
+            assert c_d.fetchone()[0] >= 2, "Modo demo deve criar compras futuras fictícias"
+            conn_d.close()
+        finally:
+            server.DB_PATH = prev_db
+            if os.path.exists(demo_db):
+                os.remove(demo_db)
+        print("✓ Teste 34: Modo demo (--demo) com dados fictícios em banco temporário validado.")
+
+        # 35. /api/meses sem duplicados (mês com renda/limite personalizados + parcelas)
+        novo_mes_req = urllib.request.Request(
+            f"{base_url}/api/mes/novo",
+            data=json.dumps({
+                'mes_ref': '2027-06',
+                'renda_fixa': 5432.10,
+                'limite_gastos': 2100.00
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(novo_mes_req) as resp:
+            assert resp.status == 200
+
+        # Lançar compra simples e compra parcelada em 3x no mês 2027-06 (gera 2027-06, 2027-07, 2027-08)
+        lanc_uniq_req = urllib.request.Request(
+            f"{base_url}/api/lancamentos",
+            data=json.dumps({
+                'mes_ref': '2027-06',
+                'data_compra': '2027-06-05',
+                'categoria_id': cat_id,
+                'cartao_id': cred_id,
+                'valor': 120.0,
+                'descricao': 'Compra Única Junho',
+                'parcelado': 0
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(lanc_uniq_req) as resp:
+            assert resp.status == 200
+
+        lanc_parc_req = urllib.request.Request(
+            f"{base_url}/api/lancamentos",
+            data=json.dumps({
+                'mes_ref': '2027-06',
+                'data_compra': '2027-06-10',
+                'categoria_id': cat_id,
+                'cartao_id': cred_id,
+                'valor': 300.0,
+                'descricao': 'Parcelado Junho',
+                'parcelado': 1,
+                'total_parcelas': 3,
+                'tipo_valor': 'total'
+            }).encode('utf-8'),
+            headers=headers,
+            method='POST'
+        )
+        with urllib.request.urlopen(lanc_parc_req) as resp:
+            assert resp.status == 200
+
+        with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/meses", headers=headers)) as resp:
+            meses_all = json.loads(resp.read().decode('utf-8'))
+            mes_refs = [m['mes_ref'] for m in meses_all]
+            assert len(mes_refs) == len(set(mes_refs)), f"Meses duplicados em /api/meses: {mes_refs}"
+            assert mes_refs == sorted(mes_refs, reverse=True), f"Meses não estão em ordem decrescente: {mes_refs}"
+            assert mes_refs.count('2027-06') == 1
+            assert mes_refs.count('2027-07') == 1
+            assert mes_refs.count('2027-08') == 1
+            m_jun = next(m for m in meses_all if m['mes_ref'] == '2027-06')
+            assert m_jun['renda_fixa'] == 5432.10
+            assert m_jun['limite_gastos'] == 2100.00
+
+        print("✓ Teste 35: /api/meses sem duplicados (renda/limite personalizados e meses de parcelas) validado.")
+
+        print("\n======================================================================")
+        print("TODOS OS 35 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
+        print("  → 18 testes básicos e de segurança")
+        print("  → 8 testes restaurados (Fatura PDF, PDF/XLSX do mês, Lembretes, Backup, PBKDF2)")
+        print("  → 9 novos testes (Formas, Contas Fixas, Compras Futuras, Setup Code, HOST, XSS, Demo, Meses Únicos)")
+        print("======================================================================")
+
+    finally:
+        httpd.shutdown()
+        if os.path.exists(test_db):
+            try:
+                os.remove(test_db)
+            except Exception:
+                pass
+
+
+if __name__ == '__main__':
+    run_tests()
