@@ -60,8 +60,8 @@ jobs:
         id: version
         working-directory: android
         run: |
-          VERSION=$(grep 'versionName' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
-          echo "name=$VERSION" >> $GITHUB_OUTPUT
+          VERSION=$(grep -m1 'versionName =' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Build Release APK
         working-directory: android
