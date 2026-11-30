@@ -33,14 +33,25 @@ jobs:
       - name: Ensure Gradle wrapper exists
         working-directory: android
         run: |
+          set -o pipefail
           if [ ! -f ./gradlew ]; then
-            gradle wrapper --gradle-version 8.7
+            gradle wrapper --gradle-version 8.7 --stacktrace --no-daemon 2>&1 | tee ../gradle-build.log
           fi
           chmod +x ./gradlew
 
       - name: Build Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --stacktrace --no-daemon 2>&1 | tee -a ../gradle-build.log
+
+      - name: Upload Build Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-log
+          path: gradle-build.log
+          if-no-files-found: ignore
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

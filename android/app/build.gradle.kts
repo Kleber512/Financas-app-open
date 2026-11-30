@@ -19,18 +19,6 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
-
-        python {
-            // Python 3.11 — estável e bem suportado no Chaquopy 17.x
-            version = "3.11"
-
-            pip {
-                // Libs usadas pelo reports.py
-                install("reportlab")
-                install("openpyxl")
-                install("pillow")
-            }
-        }
     }
 
     buildTypes {
@@ -50,6 +38,20 @@ android {
 
     kotlinOptions {
         jvmTarget = "11"
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        // Python 3.11 — compatível com Chaquopy 17.2.0 e wheels cp311
+        version = "3.11"
+
+        pip {
+            // reportlab >= 4.0.0 é puro-Python (py3-none-any) e usa pillow (wheel cp311 no Chaquopy)
+            install("reportlab>=4.0.0")
+            install("openpyxl")
+            install("pillow")
+        }
     }
 }
 
