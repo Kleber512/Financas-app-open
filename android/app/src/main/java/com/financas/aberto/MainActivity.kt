@@ -11,8 +11,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Base64
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -34,6 +36,7 @@ import java.net.ServerSocket
 import java.net.URL
 import java.security.SecureRandom
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -138,6 +141,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        webView.addJavascriptInterface(AndroidDownloadBridge(), "AndroidDownloadBridge")
+
         webView.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
             handleFileDownload(url, contentDisposition, mimeType)
         }
@@ -232,11 +237,45 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private inner class AndroidDownloadBridge {
+        @JavascriptInterface
+        fun saveBase64File(dataUrl: String, fileName: String, mimeType: String) {
+            executor.execute {
+                try {
+                    val commaIdx = dataUrl.indexOf(',')
+                    val base64Part = if (commaIdx >= 0) dataUrl.substring(commaIdx + 1) else dataUrl
+                    val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+                    val resolvedMime = mimeType.ifBlank { "application/octet-stream" }
+                    val safeName = sanitizeFileName(fileName, resolvedMime)
+                    deliverDownloadedBytes(safeName, resolvedMime, bytes)
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Falha ao salvar arquivo: ${e.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
     private fun handleFileDownload(
         url: String,
         contentDisposition: String?,
         mimeType: String?
     ) {
+        if (url.startsWith("blob:")) {
+            val innerUri = Uri.parse(url.removePrefix("blob:"))
+            if (innerUri.host != "127.0.0.1" || innerUri.port != serverPort) {
+                Toast.makeText(this, "Download bloqueado por segurança.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            fetchBlobViaJs(url, contentDisposition, mimeType)
+            return
+        }
+
         val parsed = Uri.parse(url)
         if (parsed.host != "127.0.0.1" || parsed.port != serverPort) {
             Toast.makeText(this, "Download bloqueado por segurança.", Toast.LENGTH_SHORT).show()
@@ -270,39 +309,13 @@ class MainActivity : AppCompatActivity() {
 
                 val resolvedMime = mimeType ?: conn.contentType ?: "application/octet-stream"
                 val rawDisp = contentDisposition ?: conn.getHeaderField("Content-Disposition")
-                var fileName = URLUtil.guessFileName(url, rawDisp, resolvedMime)
-                if (fileName.isNullOrBlank()) {
-                    fileName = "financas_export_${System.currentTimeMillis()}"
-                }
-                // Sanitiza nome de arquivo
-                fileName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val guessed = URLUtil.guessFileName(url, rawDisp, resolvedMime)
+                val fileName = sanitizeFileName(guessed, resolvedMime)
 
                 val bytes = conn.inputStream.use { it.readBytes() }
                 conn.disconnect()
 
-                // Salva no cache privado para compartilhamento via FileProvider
-                val shareDir = File(cacheDir, "downloads").apply { mkdirs() }
-                val cacheFile = File(shareDir, fileName)
-                FileOutputStream(cacheFile).use { it.write(bytes) }
-
-                // Também salva em Downloads (MediaStore no Android 10+)
-                val savedToDownloads = saveToPublicDownloads(fileName, resolvedMime, bytes)
-
-                runOnUiThread {
-                    val msg = if (savedToDownloads) {
-                        "Arquivo '$fileName' salvo em Downloads."
-                    } else {
-                        "Arquivo '$fileName' pronto."
-                    }
-                    AlertDialog.Builder(this)
-                        .setTitle("Download concluído")
-                        .setMessage("$msg Deseja compartilhar ou abrir em outro app?")
-                        .setPositiveButton("Compartilhar") { _, _ ->
-                            shareDownloadedFile(cacheFile, resolvedMime)
-                        }
-                        .setNegativeButton("OK", null)
-                        .show()
-                }
+                deliverDownloadedBytes(fileName, resolvedMime, bytes)
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(
@@ -312,6 +325,74 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                 }
             }
+        }
+    }
+
+    private fun fetchBlobViaJs(url: String, contentDisposition: String?, mimeType: String?) {
+        val resolvedMime = mimeType ?: "application/octet-stream"
+        val guessedName = URLUtil.guessFileName(url, contentDisposition, resolvedMime)
+            .ifBlank { "financas_export_${System.currentTimeMillis()}" }
+        val jsUrl = JSONObject.quote(url)
+        val jsName = JSONObject.quote(guessedName)
+        val jsMime = JSONObject.quote(resolvedMime)
+        val js = """
+            (function() {
+                fetch($jsUrl)
+                    .then(function(r) { return r.blob(); })
+                    .then(function(b) {
+                        var reader = new FileReader();
+                        reader.onloadend = function() {
+                            window.AndroidDownloadBridge.saveBase64File(reader.result, $jsName, b.type || $jsMime);
+                        };
+                        reader.readAsDataURL(b);
+                    });
+            })();
+        """.trimIndent()
+        Toast.makeText(this, "Baixando arquivo...", Toast.LENGTH_SHORT).show()
+        webView.evaluateJavascript(js, null)
+    }
+
+    private fun sanitizeFileName(rawName: String?, mimeType: String): String {
+        val base = if (rawName.isNullOrBlank()) {
+            "financas_export_${System.currentTimeMillis()}"
+        } else {
+            rawName
+        }
+        val clean = base.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        if (clean.contains('.')) return clean
+        val ext = when {
+            mimeType.contains("json") -> "json"
+            mimeType.contains("csv") -> "csv"
+            mimeType.contains("pdf") -> "pdf"
+            mimeType.contains("spreadsheetml") -> "xlsx"
+            else -> "bin"
+        }
+        return "$clean.$ext"
+    }
+
+    private fun deliverDownloadedBytes(fileName: String, mimeType: String, bytes: ByteArray) {
+        // Salva no cache privado para compartilhamento via FileProvider
+        val shareDir = File(cacheDir, "downloads").apply { mkdirs() }
+        val cacheFile = File(shareDir, fileName)
+        FileOutputStream(cacheFile).use { it.write(bytes) }
+
+        // Também salva em Downloads (MediaStore no Android 10+)
+        val savedToDownloads = saveToPublicDownloads(fileName, mimeType, bytes)
+
+        runOnUiThread {
+            val msg = if (savedToDownloads) {
+                "Arquivo '$fileName' salvo em Downloads."
+            } else {
+                "Arquivo '$fileName' pronto."
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Download concluído")
+                .setMessage("$msg Deseja compartilhar ou abrir em outro app?")
+                .setPositiveButton("Compartilhar") { _, _ ->
+                    shareDownloadedFile(cacheFile, mimeType)
+                }
+                .setNegativeButton("OK", null)
+                .show()
         }
     }
 
