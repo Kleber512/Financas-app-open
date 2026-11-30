@@ -204,6 +204,16 @@ body {
   transition: background-color 180ms ease, color 180ms ease;
 }
 
+.brand-icon-img {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+
 .brand-text h1 {
   font-size: 17px;
   font-weight: 700;
