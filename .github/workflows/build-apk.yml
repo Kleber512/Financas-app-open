@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -49,6 +51,13 @@ jobs:
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/openkofre-release.jks"
 
+      - name: Get version name
+        id: version
+        working-directory: android
+        run: |
+          VERSION=$(grep 'versionName' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          echo "name=$VERSION" >> $GITHUB_OUTPUT
+
       - name: Build Release APK
         working-directory: android
         env:
@@ -59,6 +68,11 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew assembleRelease --stacktrace --no-daemon 2>&1 | tee -a ../gradle-build.log
+
+      - name: Rename APK
+        run: |
+          mv android/app/build/outputs/apk/release/app-release.apk \
+             android/app/build/outputs/apk/release/OpenKofre-${{ steps.version.outputs.name }}.apk
 
       - name: Cleanup Keystore
         if: always()
@@ -72,9 +86,27 @@ jobs:
           path: gradle-build.log
           if-no-files-found: ignore
 
-      - name: Upload Release APK
+      - name: Upload Release APK (artifact)
         uses: actions/upload-artifact@v4
         with:
           name: OpenKofre-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: android/app/build/outputs/apk/release/OpenKofre-*.apk
           if-no-files-found: error
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.name }}
+          name: OpenKofre v${{ steps.version.outputs.name }}
+          body: |
+            ## 📱 OpenKofre v${{ steps.version.outputs.name }}
+
+            **Como instalar / atualizar:**
+            1. Baixe o arquivo `OpenKofre-${{ steps.version.outputs.name }}.apk` abaixo.
+            2. Abra o arquivo no celular Android e instale.
+            3. Quem já tem o app instalado **não precisa desinstalar** — os dados são mantidos.
+
+            ---
+            *Build gerado automaticamente pelo GitHub Actions.*
+          files: android/app/build/outputs/apk/release/OpenKofre-*.apk
+          make_latest: true
