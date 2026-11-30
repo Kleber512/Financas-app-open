@@ -50,6 +50,11 @@ jobs:
             exit 1
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/openkofre-release.jks"
+          echo "Keystore size: $(wc -c < "$RUNNER_TEMP/openkofre-release.jks") bytes"
+          keytool -list -keystore "$RUNNER_TEMP/openkofre-release.jks" \
+            -storepass "${{ secrets.OPENKOFRE_STORE_PASSWORD }}" \
+            -noprompt 2>&1 | head -10
+          echo "Keystore validation OK"
 
       - name: Get version name
         id: version
@@ -71,8 +76,15 @@ jobs:
 
       - name: Rename APK
         run: |
-          mv android/app/build/outputs/apk/release/app-release.apk \
-             android/app/build/outputs/apk/release/OpenKofre-${{ steps.version.outputs.name }}.apk
+          echo "=== APK files found ==="
+          ls -lh android/app/build/outputs/apk/release/ || true
+          APK=$(ls android/app/build/outputs/apk/release/app-release*.apk 2>/dev/null | head -1)
+          if [ -z "$APK" ]; then
+            echo "ERROR: Nenhum APK encontrado em apk/release/"
+            exit 1
+          fi
+          echo "Renomeando: $APK"
+          mv "$APK" android/app/build/outputs/apk/release/OpenKofre-${{ steps.version.outputs.name }}.apk
 
       - name: Cleanup Keystore
         if: always()
