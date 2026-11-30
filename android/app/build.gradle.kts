@@ -53,6 +53,12 @@ chaquopy {
             install("pillow")
         }
     }
+
+    sourceSets {
+        getByName("main") {
+            srcDir(layout.buildDirectory.dir("generated/python"))
+        }
+    }
 }
 
 dependencies {
@@ -61,14 +67,16 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
 }
 
-// Copia server.py, reports.py e static/ da raiz do projeto para src/main/python antes do build
-tasks.register<Copy>("syncPythonSources") {
+// Copia server.py, reports.py e static/ da raiz do projeto para build/generated/python antes do merge
+val syncPythonSources = tasks.register<Copy>("syncPythonSources") {
     from(rootProject.file("..")) {
         include("server.py", "reports.py", "static/**")
     }
-    into(file("src/main/python"))
+    into(layout.buildDirectory.dir("generated/python"))
 }
 
-tasks.named("preBuild") {
-    dependsOn("syncPythonSources")
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("PythonSources")) {
+        dependsOn(syncPythonSources)
+    }
 }
