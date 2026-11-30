@@ -1,28 +1,29 @@
 {
-  "name": "Finanças Pessoais Abertas",
-  "short_name": "Finanças",
-  "description": "Controle financeiro pessoal mensal - Débito, Crédito, Parcelas, Metas e Estatísticas",
+  "name": "OpenKofre — Finanças Pessoais Abertas",
+  "short_name": "OpenKofre",
+  "description": "Controle financeiro pessoal completo 100% privado e offline",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#4f46e5",
+  "background_color": "#111A2C",
+  "theme_color": "#111A2C",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    },
-    {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     },
     {
       "src": "/icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
     }
   ]
 }

@@ -3,16 +3,28 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#4f46e5">
+  <meta name="theme-color" content="#111A2C">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Finanças Pessoais Abertas">
-  <meta name="description" content="Controle financeiro pessoal completo - Webapp PWA">
+  <meta name="apple-mobile-web-app-title" content="OpenKofre">
+  <meta name="description" content="OpenKofre - Finanças Pessoais Abertas">
   
-  <title>Finanças Pessoais Abertas - Controle Mensal</title>
+  <title>OpenKofre — Finanças Pessoais Abertas</title>
   
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('mf_theme');
+        var valid = { botanico: '#F6F7F2', ardosia: '#ECE9E2', glacial: '#111A2C', espresso: '#1C130E' };
+        var id = (t && valid[t]) ? t : 'glacial';
+        document.documentElement.setAttribute('data-theme', id);
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute('content', valid[id]);
+      } catch (e) {}
+    })();
+  </script>
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <link rel="icon" type="image/png" href="/icons/logo.png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="/css/app.css">
 </head>
@@ -21,9 +33,9 @@
   <!-- Top Header -->
   <header class="app-header">
     <a href="#" class="brand" onclick="App.switchTab('planilha'); return false;">
-      <div class="brand-icon">R$</div>
+      <img src="/icons/logo.png" alt="OpenKofre" class="brand-icon-img">
       <div class="brand-text">
-        <h1>Finanças Pessoais Abertas</h1>
+        <h1>OpenKofre</h1>
         <span id="current-month-display">Carregando...</span>
       </div>
     </a>
@@ -40,6 +52,9 @@
     </nav>
 
     <div class="header-actions">
+      <button type="button" id="header-theme-btn" class="theme-shortcut-btn" onclick="Themes.cycleTheme()" title="Alternar tema">
+        <span class="theme-shortcut-dot"></span>
+      </button>
       <button class="btn btn-primary btn-sm" onclick="App.openNewLancamentoModal()">+ Lançamento</button>
       <button class="btn btn-outline btn-sm" onclick="App.openNewMesModal()" title="Iniciar Próximo Mês">+ Mês</button>
       <button class="btn btn-outline btn-icon" onclick="App.doLogout()" title="Sair do App">🚪</button>
@@ -109,7 +124,7 @@
           </div>
 
           <!-- Parcelamento no Lançamento Rápido (apenas crédito) -->
-          <div id="rapido-parcelas-box" style="display: none; background: rgba(15, 23, 42, 0.4); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); margin-bottom: 14px;">
+          <div id="rapido-parcelas-box" class="surface-box-muted" style="display: none; margin-bottom: 14px;">
             <label class="checkbox-group">
               <input type="checkbox" id="rapido-parcelado" onchange="App.onRapidoParceladoChange()">
               <span><strong>Parcelar?</strong></span>
@@ -249,7 +264,7 @@
       <div class="charts-grid" style="margin-bottom: 16px;">
         <div class="chart-card">
           <div class="chart-card-title">💰 Total das Compras Pendentes</div>
-          <div id="compras-total-pendente" style="font-size: 28px; font-weight: 800; color: #f8fafc;">R$ 0,00</div>
+          <div id="compras-total-pendente" class="tabular-nums" style="font-size: 28px; font-weight: 800; color: var(--text-primary);">R$ 0,00</div>
           <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Soma estimada dos itens ainda não comprados</div>
         </div>
         <div class="chart-card">
@@ -340,6 +355,17 @@
 
     <!-- TAB 5: AJUSTES & CONFIGURAÇÕES -->
     <section id="view-ajustes" class="tab-view" style="display: none;">
+      <!-- Aparência & Temas -->
+      <div class="chart-card" style="margin-bottom: 16px;">
+        <div class="chart-card-title">🎨 Aparência & Tema</div>
+        <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 12px;">
+          Escolha a paleta de cores do aplicativo. A alteração é imediata e salva localmente.
+        </p>
+        <div id="theme-selector-grid" class="theme-selector-grid">
+          <!-- Renderizado por Themes.renderSelector() -->
+        </div>
+      </div>
+
       <!-- Export & Backup -->
       <div class="chart-card" style="margin-bottom: 16px;">
         <div class="chart-card-title">💾 Exportação & Relatórios do Mês</div>
@@ -362,7 +388,7 @@
             <input type="file" accept=".json" onchange="App.handleRestoreFile(event)" style="display: none;">
           </label>
         </div>
-        <div style="margin-top: 14px; padding: 12px 14px; background: rgba(30, 41, 59, 0.4); border-radius: var(--radius-sm); border: 1px solid var(--border-color); font-size: 12px; color: var(--text-muted); line-height: 1.5;">
+        <div class="surface-box-muted" style="margin-top: 14px; font-size: 12px; color: var(--text-secondary); line-height: 1.5;">
           🛡️ <strong>Backup Automático Diário:</strong> Uma cópia completa do seu banco SQLite é criada diariamente na pasta <code>backups/</code> do servidor, mantendo um histórico contínuo dos últimos 14 dias com rotação programada.
         </div>
       </div>
@@ -388,34 +414,34 @@
       <div class="chart-card" style="margin-bottom: 16px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
           <div class="chart-card-title" style="margin: 0;">✉️ Lembretes de Vencimento por E-mail</div>
-          <span id="email-config-status" class="badge" style="background: rgba(148,163,184,0.2); color: #cbd5e1; font-size: 12px;">E-mail ainda não configurado</span>
+          <span id="email-config-status" class="badge badge-neutral" style="font-size: 12px;">E-mail ainda não configurado</span>
         </div>
         <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">
           Receba avisos por e-mail antes do vencimento das suas contas fixas e faturas de crédito. Gratuito via SMTP ou Resend API.
         </p>
 
-        <details id="email-guide-details" open style="background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 16px; font-size: 13px; line-height: 1.55;">
-          <summary style="cursor: pointer; font-weight: 700; color: #c7d2fe;">📘 Como conectar seu e-mail</summary>
-          <div style="margin-top: 12px; color: var(--text-main); display: flex; flex-direction: column; gap: 12px;">
+        <details id="email-guide-details" open class="surface-box-muted" style="margin-bottom: 16px; font-size: 13px; line-height: 1.55;">
+          <summary style="cursor: pointer; font-weight: 700; color: var(--accent);">📘 Como conectar seu e-mail</summary>
+          <div style="margin-top: 12px; color: var(--text-primary); display: flex; flex-direction: column; gap: 12px;">
             <div>
               <strong>a) Gmail (recomendado)</strong>
               <ol style="margin: 6px 0 0 18px; padding: 0;">
-                <li>Ative a <strong>verificação em duas etapas</strong> na sua <a href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer" style="color: #818cf8; text-decoration: underline;">conta Google</a>.</li>
-                <li>Crie uma <strong>Senha de App</strong> em <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer" style="color: #818cf8; text-decoration: underline;">myaccount.google.com/apppasswords</a>.</li>
+                <li>Ative a <strong>verificação em duas etapas</strong> na sua <a href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer" class="accent-link">conta Google</a>.</li>
+                <li>Crie uma <strong>Senha de App</strong> em <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer" class="accent-link">myaccount.google.com/apppasswords</a>.</li>
                 <li>Preencha (ou use os botões rápidos abaixo): servidor <code>smtp.gmail.com</code>, porta <code>587</code>, <em>SSL direto</em> desligado, usuário = seu e-mail completo e senha = os 16 caracteres da senha de app sem espaços.</li>
                 <li>Clique em <strong>Salvar Configurações</strong> e depois em <strong>Testar Envio de E-mail</strong>.</li>
               </ol>
             </div>
             <div>
               <strong>b) Outro provedor (Outlook, Yahoo, domínio próprio)</strong>
-              <p style="margin: 4px 0 0 0; color: var(--text-muted);">
+              <p style="margin: 4px 0 0 0; color: var(--text-secondary);">
                 Consulte as configurações de SMTP (servidor e porta 587 STARTTLS ou 465 SSL) no painel do seu provedor e verifique se ele exige senha de app. Alguns provedores, como Outlook/Hotmail, podem bloquear autenticação com senha simples — confira as regras de segurança da sua conta.
               </p>
             </div>
             <div>
               <strong>c) Resend (alternativa por chave de API)</strong>
-              <p style="margin: 4px 0 0 0; color: var(--text-muted);">
-                Crie uma conta em <a href="https://resend.com" target="_blank" rel="noopener noreferrer" style="color: #818cf8; text-decoration: underline;">resend.com</a>, gere uma chave de API (<code>re_...</code>), selecione <em>Resend API</em> em "Serviço de Envio" e cole a chave no campo indicado. Confira o limite gratuito atualizado diretamente no site deles.
+              <p style="margin: 4px 0 0 0; color: var(--text-secondary);">
+                Crie uma conta em <a href="https://resend.com" target="_blank" rel="noopener noreferrer" class="accent-link">resend.com</a>, gere uma chave de API (<code>re_...</code>), selecione <em>Resend API</em> em "Serviço de Envio" e cole a chave no campo indicado. Confira o limite gratuito atualizado diretamente no site deles.
               </p>
             </div>
             <div>
@@ -594,11 +620,11 @@
           <label class="form-label">Senha Pessoal *</label>
           <input type="password" id="login-password" class="form-control" placeholder="••••••••" required autocomplete="current-password">
         </div>
-        <div id="login-lockout-box" style="display: none; padding: 10px 12px; margin-bottom: 12px; border-radius: 6px; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); color: #fca5a5; font-size: 12px; text-align: left;">
+        <div id="login-lockout-box" class="danger-callout" style="display: none; margin-bottom: 12px; text-align: left;">
         </div>
         <button type="submit" id="btn-login-submit" class="btn btn-primary" style="width: 100%; padding: 12px; margin-top: 4px; font-weight: 600;">Entrar no App</button>
       </form>
-      <div style="font-size: 11px; color: #64748b; margin-top: 14px;">
+      <div style="font-size: 11px; color: var(--text-secondary); margin-top: 14px;">
         🔒 Proteção ativa contra invasão: bloqueio temporário após 5 tentativas incorretas.
       </div>
     </div>
@@ -646,7 +672,7 @@
         </div>
 
         <!-- Opções de Parcelamento (apenas para forma de pagamento Crédito) -->
-        <div id="lanc-parcelas-wrapper" class="form-group" style="display: none; background: rgba(15, 23, 42, 0.4); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+        <div id="lanc-parcelas-wrapper" class="form-group surface-box-muted" style="display: none;">
           <label class="checkbox-group">
             <input type="checkbox" id="lanc-parcelado">
             <span><strong>Parcelar?</strong> (Distribui parcelas nos meses seguintes)</span>
@@ -693,11 +719,11 @@
   <div class="modal-overlay" id="modal-credit-warning">
     <div class="modal-content" style="max-width: 420px; text-align: center;">
       <div style="font-size: 40px; margin-bottom: 12px;">💳⚠️</div>
-      <h3 style="font-size: 18px; color: #f59e0b; margin-bottom: 8px;">Atenção: Meta Viver no Débito!</h3>
-      <p style="font-size: 14px; color: var(--text-main); margin-bottom: 12px;">
+      <h3 class="warning-title" style="font-size: 18px; margin-bottom: 8px;">Atenção: Meta Viver no Débito!</h3>
+      <p style="font-size: 14px; color: var(--text-primary); margin-bottom: 12px;">
         Você acabou de lançar uma despesa no cartão de crédito (<strong id="credit-warning-card-name"></strong>).
       </p>
-      <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 18px; font-size: 13px; color: #fef3c7;">
+      <div class="warning-callout" style="margin-bottom: 18px;">
         🎯 <strong>Lembre-se da sua meta:</strong> priorizar sempre débito ou dinheiro vivo para não acumular faturas futuras!
       </div>
       <button class="btn btn-primary" style="width: 100%;" onclick="App.toggleModal('modal-credit-warning', false)">Entendido, vou manter o foco!</button>
@@ -1004,7 +1030,7 @@
           </div>
         </div>
 
-        <div style="background: rgba(30, 41, 59, 0.4); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 16px; font-size: 12px; color: var(--text-muted);">
+        <div class="surface-box-muted" style="margin-bottom: 16px; font-size: 12px; color: var(--text-secondary);">
           ✨ <strong>PDF A4 profissional:</strong> Destaque grande do total a pagar, lançamentos em ordem cronológica, resumo por categoria e rodapé com numeração de páginas. Pronto para enviar pelo WhatsApp!
         </div>
 
@@ -1153,7 +1179,7 @@
             <select id="comprar-cartao" class="form-control" required onchange="App.onComprarCartaoChange()"></select>
           </div>
         </div>
-        <div id="comprar-parcelas-wrapper" style="display: none; background: rgba(15, 23, 42, 0.4); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); margin-bottom: 14px;">
+        <div id="comprar-parcelas-wrapper" class="surface-box-muted" style="display: none; margin-bottom: 14px;">
           <label class="checkbox-group">
             <input type="checkbox" id="comprar-parcelado" onchange="App.onComprarParceladoChange()">
             <span><strong>Parcelar?</strong></span>
@@ -1183,6 +1209,7 @@
   </div>
 
   <!-- Scripts -->
+  <script src="/js/themes.js"></script>
   <script src="/js/api.js"></script>
   <script src="/js/charts.js"></script>
   <script src="/js/app.js"></script>

@@ -104,11 +104,11 @@ def run_tests():
             assert 'manifest.json' in html
             print("✓ Teste 1: Página inicial servida com sucesso.")
 
-        # 2. GET /manifest.json → 200, short_name == 'Finanças'
+        # 2. GET /manifest.json → 200, short_name == 'OpenKofre'
         with urllib.request.urlopen(f"{base_url}/manifest.json") as resp:
             assert resp.status == 200
             m = json.loads(resp.read().decode('utf-8'))
-            assert m['short_name'] == 'Finanças', f"short_name esperado 'Finanças', obtido '{m['short_name']}'"
+            assert m['short_name'] == 'OpenKofre', f"short_name esperado 'OpenKofre', obtido '{m['short_name']}'"
             print("✓ Teste 2: PWA manifest.json válido.")
 
         # 3. GET /api/setup/status → {"setup_complete": true}
