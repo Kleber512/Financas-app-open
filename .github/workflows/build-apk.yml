@@ -1,4 +1,4 @@
-name: Build Android Debug APK
+name: Build Android Release APK
 
 on:
   push:
@@ -39,11 +39,30 @@ jobs:
           fi
           chmod +x ./gradlew
 
-      - name: Build Debug APK
+      - name: Decode Release Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.OPENKOFRE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "Erro: secret OPENKOFRE_KEYSTORE_BASE64 nao configurado."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/openkofre-release.jks"
+
+      - name: Build Release APK
         working-directory: android
+        env:
+          OPENKOFRE_KEYSTORE_PATH: ${{ runner.temp }}/openkofre-release.jks
+          OPENKOFRE_STORE_PASSWORD: ${{ secrets.OPENKOFRE_STORE_PASSWORD }}
+          OPENKOFRE_KEY_ALIAS: ${{ secrets.OPENKOFRE_KEY_ALIAS }}
+          OPENKOFRE_KEY_PASSWORD: ${{ secrets.OPENKOFRE_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          ./gradlew assembleDebug --stacktrace --no-daemon 2>&1 | tee -a ../gradle-build.log
+          ./gradlew assembleRelease --stacktrace --no-daemon 2>&1 | tee -a ../gradle-build.log
+
+      - name: Cleanup Keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/openkofre-release.jks"
 
       - name: Upload Build Log
         if: always()
@@ -53,9 +72,9 @@ jobs:
           path: gradle-build.log
           if-no-files-found: ignore
 
-      - name: Upload Debug APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
           name: OpenKofre-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error

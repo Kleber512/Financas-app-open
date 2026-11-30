@@ -21,6 +21,18 @@ android {
         }
     }
 
+    val releaseKeystorePath = System.getenv("OPENKOFRE_KEYSTORE_PATH")
+    if (!releaseKeystorePath.isNullOrBlank()) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("OPENKOFRE_STORE_PASSWORD")
+                keyAlias = System.getenv("OPENKOFRE_KEY_ALIAS")
+                keyPassword = System.getenv("OPENKOFRE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -28,6 +40,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
