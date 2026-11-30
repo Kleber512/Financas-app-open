@@ -56,7 +56,7 @@ android {
     }
 
     base {
-        archivesName.set("OpenKofre-v1.0.0")
+        archivesName.set("OpenKofre-v${defaultConfig.versionName}")
     }
 }
 

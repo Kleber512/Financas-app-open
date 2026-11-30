@@ -78,13 +78,16 @@ jobs:
         run: |
           echo "=== APK files found ==="
           ls -lh android/app/build/outputs/apk/release/ || true
-          APK=$(ls android/app/build/outputs/apk/release/app-release*.apk 2>/dev/null | head -1)
+          APK=$(ls android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
           if [ -z "$APK" ]; then
             echo "ERROR: Nenhum APK encontrado em apk/release/"
             exit 1
           fi
-          echo "Renomeando: $APK"
-          mv "$APK" android/app/build/outputs/apk/release/OpenKofre-${{ steps.version.outputs.name }}.apk
+          TARGET="android/app/build/outputs/apk/release/OpenKofre-${{ steps.version.outputs.name }}.apk"
+          if [ "$APK" != "$TARGET" ]; then
+            echo "Renomeando: $APK -> $TARGET"
+            mv "$APK" "$TARGET"
+          fi
 
       - name: Cleanup Keystore
         if: always()
