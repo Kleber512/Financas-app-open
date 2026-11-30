@@ -171,7 +171,7 @@ const App = {
 
     // No celular, o Lançamento Rápido é a página inicial padrão
     if (window.innerWidth <= 768) {
-      this.state.currentTab = 'rapido';
+      this.switchTab('rapido');
     }
 
     // Verificar se setup inicial foi concluído
@@ -270,6 +270,16 @@ const App = {
 
   switchTab(tabName) {
     this.state.currentTab = tabName;
+
+    if (this._rapidoFocusTimer) {
+      clearTimeout(this._rapidoFocusTimer);
+      this._rapidoFocusTimer = null;
+    }
+
+    // Evita que um input oculto na aba anterior mantenha foco/teclado preso no WebView
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
     
     // Update bottom nav
     document.querySelectorAll('.bottom-nav .nav-item').forEach(el => {
@@ -288,10 +298,19 @@ const App = {
       view.style.display = view.id === `view-${tabName}` ? 'block' : 'none';
     });
 
+    // Garante que a nova aba fique visível no topo ao trocar de uma aba longa
+    window.scrollTo(0, 0);
+
     if (tabName === 'rapido') {
       this.renderQuickEntrySelects();
       const valInput = document.getElementById('rapido-valor');
-      if (valInput) setTimeout(() => valInput.focus(), 150);
+      if (valInput) {
+        this._rapidoFocusTimer = setTimeout(() => {
+          if (this.state.currentTab === 'rapido') {
+            valInput.focus();
+          }
+        }, 150);
+      }
     } else if (tabName === 'estatisticas') {
       this.renderEstatisticas();
     } else if (tabName === 'metas') {
@@ -2349,6 +2368,9 @@ const App = {
   toggleModal(modalId, show) {
     const modal = document.getElementById(modalId);
     if (modal) {
+      if (!show && document.activeElement && modal.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
       modal.classList.toggle('active', show);
     }
   },

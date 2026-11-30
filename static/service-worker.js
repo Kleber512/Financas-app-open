@@ -1,4 +1,4 @@
-const CACHE_NAME = 'minhas-financas-v1';
+const CACHE_NAME = 'openkofre-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
