@@ -39,6 +39,10 @@ android {
     kotlinOptions {
         jvmTarget = "11"
     }
+
+    base {
+        archivesName.set("OpenKofre-v1.0.0")
+    }
 }
 
 chaquopy {

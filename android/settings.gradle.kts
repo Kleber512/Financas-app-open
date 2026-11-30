@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FinancasAberto"
+rootProject.name = "OpenKofre"
 include(":app")

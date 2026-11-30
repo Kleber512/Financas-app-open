@@ -59,43 +59,43 @@ const App = {
   showSetupModal() {
     const modal = document.createElement('div');
     modal.id = 'setup-modal';
-    modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:9999;display:flex;align-items:center;justify-content:center;';
+    modal.className = 'setup-overlay';
     modal.innerHTML = `
-      <div style="background:#1e293b;border-radius:12px;padding:32px;max-width:420px;width:90%;color:#f1f5f9;">
-        <h2 style="margin:0 0 8px;color:#a5b4fc;">⚙️ Configuração Inicial</h2>
-        <p style="color:#94a3b8;margin:0 0 24px;font-size:14px;">Configure seu administrador para começar a usar o app.</p>
-        <div style="margin-bottom:14px;">
-          <label style="display:block;font-size:13px;color:#cbd5e1;margin-bottom:6px;">Código de Configuração (exibido no terminal) *</label>
-          <input id="setup-code" type="text" style="width:100%;padding:10px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f1f5f9;font-size:14px;box-sizing:border-box;text-transform:uppercase;" placeholder="Ex: A1B2C3D4E5F60718" required>
+      <div class="setup-card">
+        <h2 class="setup-title">⚙️ Configuração Inicial</h2>
+        <p class="setup-subtitle">Configure seu administrador para começar a usar o OpenKofre.</p>
+        <div class="form-group">
+          <label class="form-label">Código de Configuração (exibido no terminal ou diálogo) *</label>
+          <input id="setup-code" type="text" class="form-control" style="text-transform:uppercase;" placeholder="Ex: A1B2C3D4E5F60718" required>
         </div>
-        <div style="margin-bottom:14px;">
-          <label style="display:block;font-size:13px;color:#cbd5e1;margin-bottom:6px;">E-mail *</label>
-          <input id="setup-email" type="email" style="width:100%;padding:10px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f1f5f9;font-size:14px;box-sizing:border-box;" placeholder="seu@email.com" required>
+        <div class="form-group">
+          <label class="form-label">E-mail *</label>
+          <input id="setup-email" type="email" class="form-control" placeholder="seu@email.com" required>
         </div>
-        <div style="margin-bottom:14px;">
-          <label style="display:block;font-size:13px;color:#cbd5e1;margin-bottom:6px;">Senha (mínimo 12 caracteres) *</label>
-          <input id="setup-password" type="password" style="width:100%;padding:10px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f1f5f9;font-size:14px;box-sizing:border-box;" placeholder="••••••••••••" required>
+        <div class="form-group">
+          <label class="form-label">Senha (mínimo 12 caracteres) *</label>
+          <input id="setup-password" type="password" class="form-control" placeholder="••••••••••••" required>
         </div>
-        <div style="margin-bottom:14px;">
-          <label style="display:block;font-size:13px;color:#cbd5e1;margin-bottom:6px;">Moeda</label>
-          <select id="setup-moeda" style="width:100%;padding:10px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f1f5f9;font-size:14px;box-sizing:border-box;">
+        <div class="form-group">
+          <label class="form-label">Moeda</label>
+          <select id="setup-moeda" class="form-control">
             <option value="BRL">BRL — Real Brasileiro (R$)</option>
             <option value="USD">USD — Dólar Americano ($)</option>
             <option value="EUR">EUR — Euro (€)</option>
           </select>
         </div>
-        <div style="display:flex;gap:12px;margin-bottom:14px;">
-          <div style="flex:1;">
-            <label style="display:block;font-size:13px;color:#cbd5e1;margin-bottom:6px;">Renda Mensal (opcional)</label>
-            <input id="setup-renda" type="number" step="0.01" min="0" style="width:100%;padding:10px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f1f5f9;font-size:14px;box-sizing:border-box;" placeholder="0,00">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Renda Mensal (opcional)</label>
+            <input id="setup-renda" type="number" step="0.01" min="0" class="form-control" placeholder="0,00">
           </div>
-          <div style="flex:1;">
-            <label style="display:block;font-size:13px;color:#cbd5e1;margin-bottom:6px;">Limite Mensal (opcional)</label>
-            <input id="setup-limite" type="number" step="0.01" min="0" style="width:100%;padding:10px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f1f5f9;font-size:14px;box-sizing:border-box;" placeholder="0,00">
+          <div class="form-group">
+            <label class="form-label">Limite Mensal (opcional)</label>
+            <input id="setup-limite" type="number" step="0.01" min="0" class="form-control" placeholder="0,00">
           </div>
         </div>
-        <div id="setup-error" style="color:#f87171;font-size:13px;margin-bottom:12px;display:none;"></div>
-        <button onclick="App.submitSetup()" style="width:100%;padding:12px;background:#4f46e5;color:white;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;">
+        <div id="setup-error" class="setup-error"></div>
+        <button onclick="App.submitSetup()" class="btn btn-primary" style="width:100%;padding:12px;font-size:15px;">
           ✅ Concluir Configuração
         </button>
       </div>
@@ -344,22 +344,22 @@ const App = {
 
     box.style.display = 'block';
     box.innerHTML = `
-      <div class="chart-card" style="border: 1px solid rgba(99, 102, 241, 0.45); background: rgba(30, 41, 59, 0.7);">
+      <div class="chart-card" style="border-color: var(--accent);">
         <div class="chart-card-title" style="margin-bottom: 10px;">👋 Primeiros Passos</div>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px;">
-          <div style="background: rgba(15, 23, 42, 0.5); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <div class="surface-box-muted">
             <div style="font-weight: 700; margin-bottom: 4px;">${hasCards ? '✅' : '1.'} Forma de Pagamento</div>
-            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">Adicione seu cartão, débito, Pix ou dinheiro.</div>
+            <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">Adicione seu cartão, débito, Pix ou dinheiro.</div>
             <button class="btn btn-outline btn-sm" onclick="App.switchTab('ajustes')">Ir para Ajustes</button>
           </div>
-          <div style="background: rgba(15, 23, 42, 0.5); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <div class="surface-box-muted">
             <div style="font-weight: 700; margin-bottom: 4px;">2. Conferir Categorias</div>
-            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">Veja as categorias padrão abaixo ou crie novas.</div>
+            <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">Veja as categorias padrão abaixo ou crie novas.</div>
             <button class="btn btn-outline btn-sm" onclick="App.openNewCategoryModal()">+ Nova Categoria</button>
           </div>
-          <div style="background: rgba(15, 23, 42, 0.5); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <div class="surface-box-muted">
             <div style="font-weight: 700; margin-bottom: 4px;">${hasLancamentos ? '✅' : '3.'} Primeiro Lançamento</div>
-            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">Registre sua primeira compra ou despesa do mês.</div>
+            <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">Registre sua primeira compra ou despesa do mês.</div>
             <button class="btn btn-primary btn-sm" onclick="App.openNewLancamentoModal()">+ Lançamento</button>
           </div>
         </div>
@@ -537,10 +537,10 @@ const App = {
                       </span>
                     </td>
                     <td>
-                      ${item.descricao ? this.escapeHtml(item.descricao) : '<span style="color: #64748b;">-</span>'}
+                      ${item.descricao ? this.escapeHtml(item.descricao) : '<span style="color: var(--text-secondary);">-</span>'}
                       ${item.parcelado ? `<span class="badge badge-parcela" style="margin-left: 6px;">${item.parcela_atual}ª de ${item.total_parcelas}</span>` : ''}
                     </td>
-                    <td style="text-align: right; font-weight: 700; color: #f8fafc;">
+                    <td class="tabular-nums" style="text-align: right; font-weight: 700; color: var(--text-primary);">
                       ${this.formatMoney(item.valor)}
                     </td>
                     <td style="text-align: center;">
@@ -638,7 +638,7 @@ const App = {
                 ${p.parcela_atual === p.total_parcelas ? '<strong style="color: var(--success); margin-left: 4px;">(Última!)</strong>' : `<span style="margin-left: 4px;">(Faltam ${p.total_parcelas - p.parcela_atual})</span>`}
               </div>
             </div>
-            <div style="font-weight: 700; color: #f8fafc;">${this.formatMoney(p.valor)}</div>
+            <div class="tabular-nums" style="font-weight: 700; color: var(--text-primary);">${this.formatMoney(p.valor)}</div>
           </div>
         `).join('');
       }
@@ -775,6 +775,8 @@ const App = {
     }
 
     if (curStats) {
+      this._lastStats = stats;
+      this._lastCurStats = curStats;
       // 2. Donut Chart (Gastos por Categoria)
       Charts.renderDonut('chart-donut-categories', curStats.categorias, curStats.total_gasto);
 
@@ -804,6 +806,15 @@ const App = {
           </tr>
         `).join('');
       }
+    }
+  },
+
+  refreshChartsForTheme() {
+    if (this._lastCurStats && this._lastStats) {
+      Charts.renderDonut('chart-donut-categories', this._lastCurStats.categorias, this._lastCurStats.total_gasto);
+      Charts.renderBarChart('chart-bars-cards', this._lastCurStats.cartoes);
+      Charts.renderDailyChart('chart-daily-spending', this._lastCurStats.dias);
+      Charts.renderMonthComparison('chart-month-comparison', this._lastStats.meses, this._lastStats.stats_por_mes);
     }
   },
 
@@ -860,16 +871,16 @@ const App = {
     if (!statusEl) return;
     if (!configured) {
       statusEl.textContent = 'E-mail ainda não configurado';
-      statusEl.style.background = 'rgba(148, 163, 184, 0.2)';
-      statusEl.style.color = '#cbd5e1';
+      statusEl.style.background = 'var(--bg-surface-alt)';
+      statusEl.style.color = 'var(--text-secondary)';
     } else if (lastTestAt) {
       statusEl.textContent = `Último teste: OK em ${lastTestAt}`;
-      statusEl.style.background = 'rgba(16, 185, 129, 0.2)';
-      statusEl.style.color = '#6ee7b7';
+      statusEl.style.background = 'var(--income-bg)';
+      statusEl.style.color = 'var(--income)';
     } else {
       statusEl.textContent = 'Configurado, faça o teste';
-      statusEl.style.background = 'rgba(245, 158, 11, 0.2)';
-      statusEl.style.color = '#fcd34d';
+      statusEl.style.background = 'var(--warning-bg)';
+      statusEl.style.color = 'var(--warning)';
     }
   },
 
@@ -912,14 +923,14 @@ const App = {
         : this.formatTipoForma(c.tipo);
 
       return `
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: rgba(30, 41, 59, 0.4); border: 1px solid var(--border-color); padding: 10px 12px; border-radius: var(--radius-sm); ${ativo ? '' : 'opacity: 0.55;'}">
+        <div class="surface-box-muted" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; ${ativo ? '' : 'opacity: 0.55;'}">
           <div style="display: flex; align-items: center; gap: 10px;">
-            <span style="width: 12px; height: 12px; border-radius: 50%; background: ${c.cor || '#4f46e5'}; display: inline-block;"></span>
+            <span style="width: 12px; height: 12px; border-radius: 50%; background: ${c.cor || 'var(--accent)'}; display: inline-block;"></span>
             <div>
               <div style="font-size: 14px; font-weight: 600;">
                 ${this.escapeHtml(c.nome)}
-                <span class="badge" style="margin-left: 6px; font-size: 11px; background: rgba(79,70,229,0.2); color: #c7d2fe;">${this.escapeHtml(this.formatTipoForma(c.tipo))}</span>
-                ${!ativo ? '<span class="badge" style="margin-left: 4px; font-size: 11px; background: rgba(239,68,68,0.2); color: #fca5a5;">Inativa</span>' : ''}
+                <span class="badge badge-card" style="margin-left: 6px; font-size: 11px;">${this.escapeHtml(this.formatTipoForma(c.tipo))}</span>
+                ${!ativo ? '<span class="badge" style="margin-left: 4px; font-size: 11px; background: var(--expense-bg); color: var(--expense);">Inativa</span>' : ''}
               </div>
               <div style="font-size: 12px; color: var(--text-muted);">${detalhes}</div>
             </div>
@@ -1053,9 +1064,9 @@ const App = {
         mesesEl.innerHTML = data.totais_por_mes.map(m => {
           const label = m.mes_previsto ? this.escapeHtml(m.mes_previsto) : 'Sem mês definido';
           return `
-            <div style="background: rgba(30, 41, 59, 0.6); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 8px 12px;">
-              <div style="font-size: 11px; color: var(--text-muted);">${label}</div>
-              <div style="font-size: 15px; font-weight: 700; color: #f8fafc;">${this.formatMoney(m.total)}</div>
+            <div class="surface-box-muted" style="padding: 8px 12px;">
+              <div style="font-size: 11px; color: var(--text-secondary);">${label}</div>
+              <div class="tabular-nums" style="font-size: 15px; font-weight: 700; color: var(--text-primary);">${this.formatMoney(m.total)}</div>
             </div>
           `;
         }).join('');
@@ -1065,9 +1076,9 @@ const App = {
     const prioBadge = (p) => {
       if (!p) return '';
       const cfg = {
-        alta: { label: 'Alta', bg: 'rgba(239,68,68,0.2)', color: '#fca5a5' },
-        media: { label: 'Média', bg: 'rgba(245,158,11,0.2)', color: '#fcd34d' },
-        baixa: { label: 'Baixa', bg: 'rgba(16,185,129,0.2)', color: '#6ee7b7' }
+        alta: { label: 'Alta', bg: 'var(--expense-bg)', color: 'var(--expense)' },
+        media: { label: 'Média', bg: 'var(--warning-bg)', color: 'var(--warning)' },
+        baixa: { label: 'Baixa', bg: 'var(--income-bg)', color: 'var(--income)' }
       }[p];
       if (!cfg) return '';
       return `<span class="badge" style="background: ${cfg.bg}; color: ${cfg.color}; font-size: 11px;">${cfg.label}</span>`;
@@ -1076,7 +1087,7 @@ const App = {
     const pendEl = document.getElementById('compras-pendentes-list');
     if (pendEl) {
       if (!data.pendentes || data.pendentes.length === 0) {
-        pendEl.innerHTML = '<div style="color: var(--text-muted); font-size: 13px;">Nenhuma compra futura planejada.</div>';
+        pendEl.innerHTML = '<div style="color: var(--text-secondary); font-size: 13px;">Nenhuma compra futura planejada.</div>';
       } else {
         pendEl.innerHTML = data.pendentes.map(item => {
           const safeNome = this.escapeHtml(item.nome);
@@ -1084,19 +1095,19 @@ const App = {
           const safeMes = this.escapeHtml(item.mes_previsto);
           const safeUrl = this.sanitizeUrl(item.link);
           const linkHtml = safeUrl
-            ? `<a href="${this.escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color: #818cf8; font-size: 12px; text-decoration: underline;">🔗 Ver link</a>`
+            ? `<a href="${this.escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="accent-link" style="font-size: 12px;">🔗 Ver link</a>`
             : '';
 
           return `
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: rgba(30, 41, 59, 0.4); border: 1px solid var(--border-color); padding: 12px; border-radius: var(--radius-sm);">
+            <div class="surface-box-muted" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
               <div>
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                   <strong style="font-size: 15px;">${safeNome}</strong>
                   ${prioBadge(item.prioridade)}
-                  ${safeMes ? `<span class="badge" style="background: rgba(79,70,229,0.2); color: #c7d2fe; font-size: 11px;">📅 ${safeMes}</span>` : ''}
+                  ${safeMes ? `<span class="badge badge-card" style="font-size: 11px;">📅 ${safeMes}</span>` : ''}
                 </div>
-                <div style="font-size: 13px; color: var(--text-muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-                  <span>Estimado: <strong style="color: #f8fafc;">${this.formatMoney(item.valor_estimado)}</strong></span>
+                <div style="font-size: 13px; color: var(--text-secondary); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+                  <span>Estimado: <strong class="tabular-nums" style="color: var(--text-primary);">${this.formatMoney(item.valor_estimado)}</strong></span>
                   ${linkHtml}
                   ${safeObs ? `<span>• ${safeObs}</span>` : ''}
                 </div>
@@ -1115,18 +1126,18 @@ const App = {
     const compEl = document.getElementById('compras-comprados-list');
     if (compEl) {
       if (!data.comprados || data.comprados.length === 0) {
-        compEl.innerHTML = '<div style="color: var(--text-muted); font-size: 13px;">Nenhum item comprado ainda.</div>';
+        compEl.innerHTML = '<div style="color: var(--text-secondary); font-size: 13px;">Nenhum item comprado ainda.</div>';
       } else {
         compEl.innerHTML = data.comprados.map(item => {
           const safeNome = this.escapeHtml(item.nome);
           const safeObs = this.escapeHtml(item.observacao);
           const safeUrl = this.sanitizeUrl(item.link);
           const linkHtml = safeUrl
-            ? `<a href="${this.escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color: #818cf8; font-size: 12px; text-decoration: underline;">🔗 Ver link</a>`
+            ? `<a href="${this.escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="accent-link" style="font-size: 12px;">🔗 Ver link</a>`
             : '';
 
           return `
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: rgba(15, 23, 42, 0.45); border: 1px solid var(--border-color); padding: 10px 12px; border-radius: var(--radius-sm); opacity: 0.85;">
+            <div class="surface-box-muted" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 12px; opacity: 0.85;">
               <div>
                 <div style="font-weight: 600;">✅ ${safeNome}</div>
                 <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px; display: flex; flex-wrap: wrap; gap: 10px;">
@@ -1732,10 +1743,10 @@ const App = {
 
     container.innerHTML = alertas.map(a => {
       const isFatura = a.tipo === 'fatura_credito';
-      const bg = isFatura ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.1)';
-      const border = isFatura ? 'var(--warning)' : 'var(--danger)';
-      const titleColor = isFatura ? '#fef3c7' : '#fee2e2';
-      const msgColor = isFatura ? '#fcd34d' : '#fca5a5';
+      const bg = isFatura ? 'var(--warning-bg)' : 'var(--expense-bg)';
+      const border = isFatura ? 'var(--warning)' : 'var(--expense)';
+      const titleColor = isFatura ? 'var(--warning)' : 'var(--expense)';
+      const msgColor = 'var(--text-primary)';
       const icon = isFatura ? '💳 ' : '📄 ';
       return `
         <div style="background: ${bg}; border: 1px solid ${border}; border-radius: var(--radius-sm); padding: 12px; margin-bottom: 8px;">
@@ -1803,9 +1814,9 @@ const App = {
       this.showToast(okMsg, 'success');
       if (feedbackEl) {
         feedbackEl.style.display = 'block';
-        feedbackEl.style.background = 'rgba(16, 185, 129, 0.12)';
-        feedbackEl.style.border = '1px solid var(--success)';
-        feedbackEl.style.color = '#6ee7b7';
+        feedbackEl.style.background = 'var(--income-bg)';
+        feedbackEl.style.border = '1px solid var(--income)';
+        feedbackEl.style.color = 'var(--income)';
         feedbackEl.textContent = okMsg;
       }
       if (res.last_email_test_at) {
@@ -1816,9 +1827,9 @@ const App = {
       this.showToast(errMsg, 'danger');
       if (feedbackEl) {
         feedbackEl.style.display = 'block';
-        feedbackEl.style.background = 'rgba(239, 68, 68, 0.12)';
-        feedbackEl.style.border = '1px solid var(--danger)';
-        feedbackEl.style.color = '#fca5a5';
+        feedbackEl.style.background = 'var(--expense-bg)';
+        feedbackEl.style.border = '1px solid var(--expense)';
+        feedbackEl.style.color = 'var(--expense)';
         feedbackEl.textContent = errMsg;
       }
     }
