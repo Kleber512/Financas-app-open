@@ -4,7 +4,14 @@ on:
   push:
     branches:
       - android
+      - feat-mercado
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publicar GitHub Release e tag'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -55,6 +62,17 @@ jobs:
             -storepass "${{ secrets.OPENKOFRE_STORE_PASSWORD }}" \
             -noprompt 2>&1 | head -10
           echo "Keystore validation OK"
+
+      - name: Print Keystore Certificate Fingerprint
+        env:
+          OPENKOFRE_STORE_PASSWORD: ${{ secrets.OPENKOFRE_STORE_PASSWORD }}
+          OPENKOFRE_KEY_ALIAS: ${{ secrets.OPENKOFRE_KEY_ALIAS }}
+        run: |
+          keytool -list -v \
+            -keystore "$RUNNER_TEMP/openkofre-release.jks" \
+            -alias "$OPENKOFRE_KEY_ALIAS" \
+            -storepass "$OPENKOFRE_STORE_PASSWORD" \
+            -noprompt | grep -E "Owner:|SHA256:" || true
 
       - name: Get version name
         id: version
@@ -109,6 +127,7 @@ jobs:
           if-no-files-found: error
 
       - name: Create GitHub Release
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/android') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
