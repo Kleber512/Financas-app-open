@@ -7,9 +7,12 @@ Execução 100% autônoma com Python 3 (sem dependências externas obrigatórias
 
 import os
 import sys
+import re
 import json
 import html
+import unicodedata
 import tempfile
+from decimal import Decimal, ROUND_HALF_UP
 import sqlite3
 import hashlib
 import hmac
@@ -302,9 +305,14 @@ def init_db():
         revisar INTEGER DEFAULT 0,
         revisar_motivo TEXT,
         criado_em TEXT,
+        compra_mercado_id INTEGER,
         FOREIGN KEY (categoria_id) REFERENCES categorias(id),
         FOREIGN KEY (cartao_id) REFERENCES cartoes(id)
     )''')
+    c.execute("PRAGMA table_info(lancamentos)")
+    lanc_cols = {r['name'] for r in c.fetchall()}
+    if 'compra_mercado_id' not in lanc_cols:
+        c.execute("ALTER TABLE lancamentos ADD COLUMN compra_mercado_id INTEGER")
     
     # Fixed bills
     c.execute('''
@@ -396,6 +404,79 @@ def init_db():
         criado_em TEXT,
         comprado_em TEXT
     )''')
+
+    # Aba Mercado: Mercados, Categorias de Item, Produtos, Compras, Itens e Pagamentos
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS mercados (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT NOT NULL UNIQUE,
+        ativo INTEGER NOT NULL DEFAULT 1,
+        ordem INTEGER NOT NULL DEFAULT 0,
+        criado_em TEXT
+    )''')
+
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS categorias_item (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT NOT NULL UNIQUE,
+        ordem INTEGER NOT NULL DEFAULT 0
+    )''')
+
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS produtos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT NOT NULL,
+        nome_normalizado TEXT NOT NULL,
+        medida REAL NOT NULL,
+        unidade TEXT NOT NULL,
+        categoria_item_id INTEGER,
+        criado_em TEXT,
+        FOREIGN KEY (categoria_item_id) REFERENCES categorias_item(id) ON DELETE SET NULL,
+        UNIQUE(nome_normalizado, medida, unidade)
+    )''')
+
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS compras_mercado (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        mercado_id INTEGER NOT NULL,
+        data_compra TEXT NOT NULL,
+        mes_ref TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'rascunho',
+        total_centavos INTEGER NOT NULL DEFAULT 0,
+        total REAL NOT NULL DEFAULT 0.0,
+        observacao TEXT DEFAULT '',
+        criado_em TEXT,
+        atualizado_em TEXT,
+        FOREIGN KEY (mercado_id) REFERENCES mercados(id)
+    )''')
+
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS compra_itens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        compra_id INTEGER NOT NULL,
+        produto_id INTEGER NOT NULL,
+        quantidade REAL NOT NULL,
+        preco_centavos INTEGER NOT NULL,
+        preco_unitario REAL NOT NULL,
+        total_centavos INTEGER NOT NULL,
+        total_item REAL NOT NULL,
+        ordem INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (compra_id) REFERENCES compras_mercado(id) ON DELETE CASCADE,
+        FOREIGN KEY (produto_id) REFERENCES produtos(id)
+    )''')
+
+    c.execute('''
+    CREATE TABLE IF NOT EXISTS compra_pagamentos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        compra_id INTEGER NOT NULL,
+        cartao_id INTEGER NOT NULL,
+        valor_centavos INTEGER NOT NULL,
+        valor REAL NOT NULL,
+        parcelado INTEGER NOT NULL DEFAULT 0,
+        total_parcelas INTEGER NOT NULL DEFAULT 1,
+        FOREIGN KEY (compra_id) REFERENCES compras_mercado(id) ON DELETE CASCADE,
+        FOREIGN KEY (cartao_id) REFERENCES cartoes(id)
+    )''')
     
     # Seed non-sensitive defaults only (never auto-create password hash)
     c.execute("SELECT value FROM config WHERE key = 'meta_reserva'")
@@ -438,6 +519,9 @@ def create_lancamento_record(c, body: dict) -> tuple[int, dict]:
     total_parcelas = int(body.get('total_parcelas', 1) or 1)
     tipo_valor = body.get('tipo_valor', 'parcela')  # 'total' ou 'parcela'
     valor_informado = float(body.get('valor', 0.0) or 0.0)
+    compra_mercado_id = body.get('compra_mercado_id')
+    if compra_mercado_id is not None:
+        compra_mercado_id = int(compra_mercado_id)
 
     if not mes_ref or not categoria_id or not cartao_id or valor_informado <= 0:
         return 400, {'error': 'Preencha todos os campos obrigatórios.'}
@@ -501,10 +585,10 @@ def create_lancamento_record(c, body: dict) -> tuple[int, dict]:
 
             c.execute("""
             INSERT INTO lancamentos (mes_ref, data_compra, categoria_id, cartao_id, valor, descricao,
-                                    parcelado, parcela_atual, total_parcelas, grupo_parcela_id, revisar, revisar_motivo, criado_em)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    parcelado, parcela_atual, total_parcelas, grupo_parcela_id, revisar, revisar_motivo, criado_em, compra_mercado_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (target_mes_ref, cur_data_compra, categoria_id, cartao_id, valor_parcela, desc_parc,
-                  1, i, total_parcelas, grupo_id, revisar if i == 1 else 0, revisar_motivo if i == 1 else '', now_str))
+                  1, i, total_parcelas, grupo_id, revisar if i == 1 else 0, revisar_motivo if i == 1 else '', now_str, compra_mercado_id))
             if first_id is None:
                 first_id = c.lastrowid
 
@@ -520,9 +604,9 @@ def create_lancamento_record(c, body: dict) -> tuple[int, dict]:
               (mes_ref, now_str))
     c.execute("""
     INSERT INTO lancamentos (mes_ref, data_compra, categoria_id, cartao_id, valor, descricao,
-                            parcelado, parcela_atual, total_parcelas, revisar, revisar_motivo, criado_em)
-    VALUES (?, ?, ?, ?, ?, ?, 0, 1, 1, ?, ?, ?)
-    """, (mes_ref, data_compra, categoria_id, cartao_id, valor_informado, descricao, revisar, revisar_motivo, now_str))
+                            parcelado, parcela_atual, total_parcelas, revisar, revisar_motivo, criado_em, compra_mercado_id)
+    VALUES (?, ?, ?, ?, ?, ?, 0, 1, 1, ?, ?, ?, ?)
+    """, (mes_ref, data_compra, categoria_id, cartao_id, valor_informado, descricao, revisar, revisar_motivo, now_str, compra_mercado_id))
     new_id = c.lastrowid
     return 200, {
         'success': True,
@@ -533,29 +617,572 @@ def create_lancamento_record(c, body: dict) -> tuple[int, dict]:
     }
 
 def seed_initial_data():
-    """Insere apenas as categorias padrão se ainda não existirem."""
+    """Insere dados iniciais padrão (categorias, mercados e categorias de item) se ainda não existirem."""
     conn = get_db()
     c = conn.cursor()
     c.execute("SELECT COUNT(*) FROM categorias")
-    if c.fetchone()[0] > 0:
-        conn.close()
-        return
-    categorias_padrao = [
-        ('Mercado',      '#059669', 'shopping-cart', 0, 1),
-        ('Transporte',   '#2563eb', 'car',            0, 2),
-        ('Alimentação',  '#ea580c', 'utensils',       0, 3),
-        ('Saúde',        '#dc2626', 'plus-circle',    0, 4),
-        ('Lazer',        '#7c3aed', 'gamepad',        0, 5),
-        ('Contas',       '#0891b2', 'file-text',      0, 6),
-        ('Outros',       '#6b7280', 'tag',            1, 7),
-    ]
-    for nome, cor, icone, desc_livre, ordem in categorias_padrao:
-        c.execute(
-            "INSERT OR IGNORE INTO categorias (nome, cor, icone, descricao_livre, ordem, ativo) VALUES (?, ?, ?, ?, ?, 1)",
-            (nome, cor, icone, desc_livre, ordem)
-        )
+    if c.fetchone()[0] == 0:
+        categorias_padrao = [
+            ('Mercado',      '#059669', 'shopping-cart', 0, 1),
+            ('Transporte',   '#2563eb', 'car',            0, 2),
+            ('Alimentação',  '#ea580c', 'utensils',       0, 3),
+            ('Saúde',        '#dc2626', 'plus-circle',    0, 4),
+            ('Lazer',        '#7c3aed', 'gamepad',        0, 5),
+            ('Contas',       '#0891b2', 'file-text',      0, 6),
+            ('Outros',       '#6b7280', 'tag',            1, 7),
+        ]
+        for nome, cor, icone, desc_livre, ordem in categorias_padrao:
+            c.execute(
+                "INSERT OR IGNORE INTO categorias (nome, cor, icone, descricao_livre, ordem, ativo) VALUES (?, ?, ?, ?, ?, 1)",
+                (nome, cor, icone, desc_livre, ordem)
+            )
+
+    c.execute("SELECT COUNT(*) FROM mercados")
+    if c.fetchone()[0] == 0:
+        now_str = datetime.now().isoformat()
+        mercados_padrao = [
+            'Guanabara',
+            'Dom Atacadista',
+            'Assaí',
+            'Pão de Açúcar',
+            "Sam's Club",
+            'Prezunic',
+            'Rede Economia',
+            'Princesa',
+            'Atacadão',
+        ]
+        for idx, nome in enumerate(mercados_padrao, start=1):
+            c.execute(
+                "INSERT OR IGNORE INTO mercados (nome, ativo, ordem, criado_em) VALUES (?, 1, ?, ?)",
+                (nome, idx, now_str)
+            )
+
+    c.execute("SELECT COUNT(*) FROM categorias_item")
+    if c.fetchone()[0] == 0:
+        cats_item_padrao = [
+            'Hortifruti',
+            'Carnes e peixes',
+            'Laticínios e frios',
+            'Padaria',
+            'Mercearia',
+            'Bebidas',
+            'Limpeza',
+            'Higiene e beleza',
+            'Congelados',
+            'Pet',
+            'Outros',
+        ]
+        for idx, nome in enumerate(cats_item_padrao, start=1):
+            c.execute(
+                "INSERT OR IGNORE INTO categorias_item (nome, ordem) VALUES (?, ?)",
+                (nome, idx)
+            )
+
     conn.commit()
     conn.close()
+
+
+MERCADO_UNIDADES = ('un', 'g', 'kg', 'ml', 'L', 'pct', 'cx', 'dz')
+MERCADO_MAX_TEXT = 120
+
+
+def normalizar_nome_produto(nome: str) -> str:
+    """Normaliza nome do produto (minúsculas, sem acentos, espaços únicos, '5kg' -> '5 kg')."""
+    raw = str(nome or '').strip()
+    nfd = unicodedata.normalize('NFD', raw)
+    sem_acentos = ''.join(ch for ch in nfd if unicodedata.category(ch) != 'Mn')
+    lower = sem_acentos.lower()
+    lower = re.sub(r'(\d+(?:[.,]\d+)?)\s*(un|g|kg|ml|l|pct|cx|dz)\b', r'\1 \2', lower)
+    return re.sub(r'\s+', ' ', lower).strip()
+
+
+def to_centavos(valor) -> int:
+    """Converte valor monetário para centavos inteiros sem erro de ponto flutuante."""
+    d = Decimal(str(valor if valor not in (None, '') else 0))
+    return int((d * Decimal('100')).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+
+
+def calcular_total_item_centavos(quantidade, preco_centavos: int) -> int:
+    """Calcula quantidade (até 3 casas) * preco_centavos arredondado para centavos inteiros."""
+    q = Decimal(str(quantidade)).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+    p = Decimal(int(preco_centavos))
+    return int((q * p).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+
+
+def normalizar_preco_base(preco_centavos: int, medida: float, unidade: str):
+    """Normaliza preço para unidade-base: R$/kg, R$/L ou R$/un."""
+    try:
+        m = float(medida)
+    except (TypeError, ValueError):
+        return None, None
+    if m <= 0 or preco_centavos < 0:
+        return None, None
+    preco_reais = Decimal(int(preco_centavos)) / Decimal('100')
+    m_dec = Decimal(str(m))
+    if unidade == 'g':
+        fator = m_dec / Decimal('1000')
+        u_base = 'kg'
+    elif unidade == 'kg':
+        fator = m_dec
+        u_base = 'kg'
+    elif unidade == 'ml':
+        fator = m_dec / Decimal('1000')
+        u_base = 'L'
+    elif unidade == 'L':
+        fator = m_dec
+        u_base = 'L'
+    elif unidade in ('un', 'pct', 'cx', 'dz'):
+        fator = m_dec
+        u_base = 'un'
+    else:
+        return None, None
+    if fator <= 0:
+        return None, None
+    val = (preco_reais / fator).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    return float(val), u_base
+
+
+def validar_produto_campos(nome, medida, unidade):
+    """Valida campos de produto. Retorna (ok, erro_msg, nome_limpo, nome_norm, medida_num, unidade_limpa)."""
+    nome_limpo = str(nome or '').strip()
+    if not nome_limpo or len(nome_limpo) > MERCADO_MAX_TEXT:
+        return False, f'Nome do produto obrigatório (máx. {MERCADO_MAX_TEXT} caracteres).', '', '', 0.0, ''
+    nome_norm = normalizar_nome_produto(nome_limpo)
+    if not nome_norm:
+        return False, 'Nome do produto inválido.', '', '', 0.0, ''
+    try:
+        medida_num = float(medida if medida not in (None, '') else 1)
+    except (TypeError, ValueError):
+        return False, 'Medida inválida.', '', '', 0.0, ''
+    if medida_num <= 0:
+        return False, 'A medida deve ser maior que zero.', '', '', 0.0, ''
+    unidade_limpa = str(unidade or 'un').strip()
+    if unidade_limpa not in MERCADO_UNIDADES:
+        return False, f'Unidade inválida. Use: {", ".join(MERCADO_UNIDADES)}.', '', '', 0.0, ''
+    return True, '', nome_limpo, nome_norm, medida_num, unidade_limpa
+
+
+def get_or_create_produto(c, nome, medida, unidade, categoria_item_id=None):
+    """Obtém produto existente por (nome_normalizado, medida, unidade) ou cria um novo."""
+    ok, err, nome_limpo, nome_norm, medida_num, unidade_limpa = validar_produto_campos(nome, medida, unidade)
+    if not ok:
+        raise ValueError(err)
+
+    cat_id = int(categoria_item_id) if categoria_item_id not in (None, '', 0) else None
+    if cat_id is not None:
+        c.execute("SELECT id FROM categorias_item WHERE id = ?", (cat_id,))
+        if not c.fetchone():
+            raise ValueError('Categoria de item não encontrada.')
+
+    c.execute(
+        "SELECT id, nome, nome_normalizado, medida, unidade, categoria_item_id FROM produtos WHERE nome_normalizado = ? AND medida = ? AND unidade = ?",
+        (nome_norm, medida_num, unidade_limpa),
+    )
+    row = c.fetchone()
+    if row:
+        if cat_id is not None and row['categoria_item_id'] is None:
+            c.execute("UPDATE produtos SET categoria_item_id = ? WHERE id = ?", (cat_id, row['id']))
+        return dict(row)
+
+    now_str = datetime.now().isoformat()
+    c.execute(
+        "INSERT INTO produtos (nome, nome_normalizado, medida, unidade, categoria_item_id, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
+        (nome_limpo, nome_norm, medida_num, unidade_limpa, cat_id, now_str),
+    )
+    return {
+        'id': c.lastrowid,
+        'nome': nome_limpo,
+        'nome_normalizado': nome_norm,
+        'medida': medida_num,
+        'unidade': unidade_limpa,
+        'categoria_item_id': cat_id,
+    }
+
+
+def recalcular_total_compra(c, compra_id: int) -> tuple[int, float]:
+    """Recalcula e atualiza total_centavos e total da compra."""
+    c.execute("SELECT COALESCE(SUM(total_centavos), 0) AS s FROM compra_itens WHERE compra_id = ?", (compra_id,))
+    total_centavos = int(c.fetchone()['s'])
+    total_reais = round(total_centavos / 100.0, 2)
+    c.execute(
+        "UPDATE compras_mercado SET total_centavos = ?, total = ?, atualizado_em = ? WHERE id = ?",
+        (total_centavos, total_reais, datetime.now().isoformat(), compra_id),
+    )
+    return total_centavos, total_reais
+
+
+def get_or_create_categoria_mercado(c) -> int:
+    """Retorna o ID da categoria de gasto 'Mercado' (criando se não existir)."""
+    c.execute("SELECT id FROM categorias WHERE LOWER(nome) = 'mercado' ORDER BY id ASC LIMIT 1")
+    row = c.fetchone()
+    if row:
+        c.execute("UPDATE categorias SET ativo = 1 WHERE id = ?", (row['id'],))
+        return int(row['id'])
+    c.execute("SELECT COALESCE(MAX(ordem), 0) + 1 AS prox FROM categorias")
+    ordem = int(c.fetchone()['prox'])
+    c.execute(
+        "INSERT INTO categorias (nome, cor, icone, descricao_livre, ordem, ativo) VALUES ('Mercado', '#059669', 'shopping-cart', 0, ?, 1)",
+        (ordem,),
+    )
+    return int(c.lastrowid)
+
+
+def aplicar_pagamentos_e_lancamentos(c, compra_row, mercado_nome: str, pagamentos_input: list):
+    """Valida soma exata dos pagamentos e cria/regenera compra_pagamentos e lancamentos vinculados."""
+    if not isinstance(pagamentos_input, list) or len(pagamentos_input) == 0:
+        return 400, {'error': 'Informe pelo menos uma forma de pagamento.'}
+
+    total_centavos = int(compra_row['total_centavos'])
+    if total_centavos <= 0:
+        return 400, {'error': 'A compra precisa ter total maior que zero para ser finalizada.'}
+
+    pagamentos_norm = []
+    soma_centavos = 0
+    for idx, p in enumerate(pagamentos_input, start=1):
+        if not isinstance(p, dict):
+            return 400, {'error': f'Pagamento #{idx} inválido.'}
+        try:
+            cartao_id = int(p.get('cartao_id'))
+        except (TypeError, ValueError):
+            return 400, {'error': f'Forma de pagamento inválida na parte #{idx}.'}
+
+        c.execute("SELECT id, nome, tipo FROM cartoes WHERE id = ?", (cartao_id,))
+        cartao_row = c.fetchone()
+        if not cartao_row:
+            return 400, {'error': f'Forma de pagamento #{cartao_id} não encontrada.'}
+
+        try:
+            v_centavos = to_centavos(p.get('valor', 0))
+        except Exception:
+            return 400, {'error': f'Valor inválido na parte #{idx}.'}
+        if v_centavos <= 0:
+            return 400, {'error': f'O valor da parte #{idx} deve ser maior que zero.'}
+
+        parcelado = 1 if p.get('parcelado') else 0
+        try:
+            total_parcelas = int(p.get('total_parcelas', 1) or 1)
+        except (TypeError, ValueError):
+            return 400, {'error': f'Número de parcelas inválido na parte #{idx}.'}
+
+        if cartao_row['tipo'] != 'credito':
+            parcelado = 0
+            total_parcelas = 1
+        elif parcelado:
+            if total_parcelas < 2 or total_parcelas > 24:
+                return 400, {'error': 'Parcelas devem estar entre 2 e 24.'}
+        else:
+            total_parcelas = 1
+
+        soma_centavos += v_centavos
+        pagamentos_norm.append({
+            'cartao_id': cartao_id,
+            'valor_centavos': v_centavos,
+            'valor': round(v_centavos / 100.0, 2),
+            'parcelado': parcelado,
+            'total_parcelas': total_parcelas,
+        })
+
+    if soma_centavos != total_centavos:
+        diff_centavos = total_centavos - soma_centavos
+        diff_reais = round(diff_centavos / 100.0, 2)
+        return 400, {
+            'error': f'A soma dos pagamentos (R$ {soma_centavos / 100.0:.2f}) deve ser exatamente igual ao total da compra (R$ {total_centavos / 100.0:.2f}). Diferença: R$ {diff_reais:.2f}.',
+            'diferenca': diff_reais,
+            'soma_pagamentos': round(soma_centavos / 100.0, 2),
+            'total_compra': round(total_centavos / 100.0, 2),
+        }
+
+    compra_id = int(compra_row['id'])
+    cat_mercado_id = get_or_create_categoria_mercado(c)
+    descricao = f"Mercado: {mercado_nome}"
+
+    c.execute("DELETE FROM lancamentos WHERE compra_mercado_id = ?", (compra_id,))
+    c.execute("DELETE FROM compra_pagamentos WHERE compra_id = ?", (compra_id,))
+
+    lancamentos_criados = []
+    for p in pagamentos_norm:
+        c.execute("""
+        INSERT INTO compra_pagamentos (compra_id, cartao_id, valor_centavos, valor, parcelado, total_parcelas)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """, (compra_id, p['cartao_id'], p['valor_centavos'], p['valor'], p['parcelado'], p['total_parcelas']))
+
+        st, res = create_lancamento_record(c, {
+            'mes_ref': compra_row['mes_ref'],
+            'data_compra': compra_row['data_compra'],
+            'categoria_id': cat_mercado_id,
+            'cartao_id': p['cartao_id'],
+            'valor': p['valor'],
+            'descricao': descricao,
+            'parcelado': p['parcelado'],
+            'total_parcelas': p['total_parcelas'],
+            'tipo_valor': 'total',
+            'compra_mercado_id': compra_id,
+        })
+        if st != 200:
+            return st, res
+        lancamentos_criados.append(res.get('id'))
+
+    return 200, {'lancamentos_ids': lancamentos_criados}
+
+
+def _ultimo_preco_outros_mercados(c, produto_ids: list, mercado_atual_id: int) -> dict:
+    """Para cada produto_id, busca último preço em cada OUTRO mercado (compras finalizadas)."""
+    if not produto_ids:
+        return {}
+    placeholders = ','.join(['?'] * len(produto_ids))
+    c.execute(f"""
+    SELECT ci.produto_id, cm.mercado_id, m.nome AS mercado_nome, cm.data_compra, cm.id AS compra_id,
+           ci.preco_centavos, ci.preco_unitario, p.medida, p.unidade
+    FROM compra_itens ci
+    JOIN compras_mercado cm ON ci.compra_id = cm.id
+    JOIN mercados m ON cm.mercado_id = m.id
+    JOIN produtos p ON ci.produto_id = p.id
+    WHERE cm.status = 'finalizada'
+      AND cm.mercado_id != ?
+      AND ci.produto_id IN ({placeholders})
+    ORDER BY cm.data_compra DESC, cm.id DESC
+    """, [mercado_atual_id] + produto_ids)
+
+    por_prod_mercado = {}
+    for r in c.fetchall():
+        pid = r['produto_id']
+        mid = r['mercado_id']
+        key = (pid, mid)
+        if key not in por_prod_mercado:
+            p_base, u_base = normalizar_preco_base(r['preco_centavos'], r['medida'], r['unidade'])
+            por_prod_mercado[key] = {
+                'produto_id': pid,
+                'mercado_id': mid,
+                'mercado_nome': r['mercado_nome'],
+                'data_compra': r['data_compra'],
+                'preco_centavos': r['preco_centavos'],
+                'preco_unitario': r['preco_unitario'],
+                'preco_base': p_base,
+                'unidade_base': u_base,
+            }
+    return por_prod_mercado
+
+
+def build_compra_detalhes(c, compra_id: int):
+    """Monta visão completa da compra com itens, comparação de preços e pagamentos."""
+    c.execute("""
+    SELECT cm.*, m.nome AS mercado_nome
+    FROM compras_mercado cm
+    JOIN mercados m ON cm.mercado_id = m.id
+    WHERE cm.id = ?
+    """, (compra_id,))
+    compra_row = c.fetchone()
+    if not compra_row:
+        return None
+    compra = dict(compra_row)
+
+    c.execute("""
+    SELECT ci.*, p.nome AS produto_nome, p.nome_normalizado, p.medida, p.unidade, p.categoria_item_id,
+           cat.nome AS categoria_item_nome
+    FROM compra_itens ci
+    JOIN produtos p ON ci.produto_id = p.id
+    LEFT JOIN categorias_item cat ON p.categoria_item_id = cat.id
+    WHERE ci.compra_id = ?
+    ORDER BY ci.ordem ASC, ci.id ASC
+    """, (compra_id,))
+    itens_raw = [dict(r) for r in c.fetchall()]
+
+    prod_ids = list({it['produto_id'] for it in itens_raw})
+    outros_precos = _ultimo_preco_outros_mercados(c, prod_ids, compra['mercado_id'])
+
+    mercados_outros_map = {}
+    for (_, mid), info in outros_precos.items():
+        mercados_outros_map.setdefault(mid, {'nome': info['mercado_nome'], 'por_prod': {}})
+        mercados_outros_map[mid]['por_prod'][info['produto_id']] = info
+
+    itens = []
+    for it in itens_raw:
+        p_base, u_base = normalizar_preco_base(it['preco_centavos'], it['medida'], it['unidade'])
+        it['preco_base'] = p_base
+        it['unidade_base'] = u_base
+
+        # Menor preço normalizado já pago em OUTRO mercado
+        melhor = None
+        for (pid, _), info in outros_precos.items():
+            if pid != it['produto_id'] or info['preco_base'] is None:
+                continue
+            if melhor is None or info['preco_base'] < melhor['preco_base']:
+                melhor = dict(info)
+        if melhor and p_base is not None:
+            melhor['mais_barato'] = (melhor['preco_base'] < p_base)
+        elif melhor:
+            melhor['mais_barato'] = False
+        it['melhor_outro_mercado'] = melhor
+        itens.append(it)
+
+    # Resumo comparativo por outro mercado
+    comparacao_mercados = []
+    for mid, mdata in mercados_outros_map.items():
+        total_outro_centavos = 0
+        sem_preco = 0
+        com_preco = 0
+        for it in itens:
+            info = mdata['por_prod'].get(it['produto_id'])
+            if info:
+                total_outro_centavos += calcular_total_item_centavos(it['quantidade'], info['preco_centavos'])
+                com_preco += 1
+            else:
+                sem_preco += 1
+        total_outro = round(total_outro_centavos / 100.0, 2)
+        comparacao_mercados.append({
+            'mercado_id': mid,
+            'mercado_nome': mdata['nome'],
+            'total_neste_mercado': compra['total'],
+            'total_outro_mercado': total_outro,
+            'itens_com_preco': com_preco,
+            'itens_sem_preco': sem_preco,
+            'texto_resumo': f"neste mercado: R$ {compra['total']:.2f}; os mesmos itens no mercado {mdata['nome']}, pelos últimos preços conhecidos: R$ {total_outro:.2f} ({sem_preco} itens sem preço lá)",
+        })
+    comparacao_mercados.sort(key=lambda x: (x['itens_sem_preco'], x['total_outro_mercado']))
+
+    c.execute("""
+    SELECT cp.*, crt.nome AS cartao_nome, crt.tipo AS cartao_tipo
+    FROM compra_pagamentos cp
+    JOIN cartoes crt ON cp.cartao_id = crt.id
+    WHERE cp.compra_id = ?
+    ORDER BY cp.id ASC
+    """, (compra_id,))
+    pagamentos = [dict(r) for r in c.fetchall()]
+
+    c.execute("""
+    SELECT id, mes_ref, data_compra, valor, descricao, parcelado, parcela_atual, total_parcelas, cartao_id
+    FROM lancamentos
+    WHERE compra_mercado_id = ?
+    ORDER BY mes_ref ASC, id ASC
+    """, (compra_id,))
+    lancamentos_vinculados = [dict(r) for r in c.fetchall()]
+
+    return {
+        'compra': compra,
+        'itens': itens,
+        'pagamentos': pagamentos,
+        'lancamentos_vinculados': lancamentos_vinculados,
+        'comparacao_mercados': comparacao_mercados,
+    }
+
+
+def comparar_lista_mercados(c, itens_input: list) -> dict:
+    """Compara uma lista de compras entre todos os mercados ativos usando último preço conhecido."""
+    c.execute("SELECT id, nome FROM mercados WHERE ativo = 1 ORDER BY ordem ASC, id ASC")
+    mercados_ativos = [dict(r) for r in c.fetchall()]
+
+    itens_resolvidos = []
+    for idx, it in enumerate(itens_input, start=1):
+        if not isinstance(it, dict):
+            raise ValueError(f'Item #{idx} inválido.')
+        try:
+            qtd = float(it.get('quantidade', 1))
+        except (TypeError, ValueError):
+            raise ValueError(f'Quantidade inválida no item #{idx}.')
+        if qtd <= 0:
+            raise ValueError(f'Quantidade deve ser maior que zero no item #{idx}.')
+
+        prod_id = it.get('produto_id')
+        prod = None
+        if prod_id:
+            c.execute("SELECT id, nome, medida, unidade FROM produtos WHERE id = ?", (int(prod_id),))
+            r = c.fetchone()
+            if r:
+                prod = dict(r)
+        if prod is None and it.get('nome'):
+            ok, err, _, nome_norm, medida_num, unidade_limpa = validar_produto_campos(
+                it.get('nome'), it.get('medida', 1), it.get('unidade', 'un')
+            )
+            if not ok:
+                raise ValueError(err)
+            c.execute(
+                "SELECT id, nome, medida, unidade FROM produtos WHERE nome_normalizado = ? AND medida = ? AND unidade = ?",
+                (nome_norm, medida_num, unidade_limpa),
+            )
+            r = c.fetchone()
+            prod = dict(r) if r else {'id': None, 'nome': str(it.get('nome')).strip(), 'medida': medida_num, 'unidade': unidade_limpa}
+        if prod is None:
+            raise ValueError(f'Produto não identificado no item #{idx}.')
+
+        itens_resolvidos.append({'produto': prod, 'quantidade': round(qtd, 3)})
+
+    prod_ids = [x['produto']['id'] for x in itens_resolvidos if x['produto']['id'] is not None]
+    ultimos = {}
+    if prod_ids:
+        placeholders = ','.join(['?'] * len(prod_ids))
+        c.execute(f"""
+        SELECT ci.produto_id, cm.mercado_id, cm.data_compra, cm.id AS compra_id,
+               ci.preco_centavos, ci.preco_unitario, p.medida, p.unidade
+        FROM compra_itens ci
+        JOIN compras_mercado cm ON ci.compra_id = cm.id
+        JOIN produtos p ON ci.produto_id = p.id
+        WHERE cm.status = 'finalizada' AND ci.produto_id IN ({placeholders})
+        ORDER BY cm.data_compra DESC, cm.id DESC
+        """, prod_ids)
+        for r in c.fetchall():
+            key = (r['mercado_id'], r['produto_id'])
+            if key not in ultimos:
+                p_base, u_base = normalizar_preco_base(r['preco_centavos'], r['medida'], r['unidade'])
+                ultimos[key] = {
+                    'preco_centavos': r['preco_centavos'],
+                    'preco_unitario': r['preco_unitario'],
+                    'preco_base': p_base,
+                    'unidade_base': u_base,
+                    'data_compra': r['data_compra'],
+                }
+
+    resultado_mercados = []
+    for m in mercados_ativos:
+        total_centavos = 0
+        com_preco = 0
+        sem_preco = 0
+        detalhes_itens = []
+        for x in itens_resolvidos:
+            p = x['produto']
+            info = ultimos.get((m['id'], p['id'])) if p['id'] is not None else None
+            if info:
+                sub_centavos = calcular_total_item_centavos(x['quantidade'], info['preco_centavos'])
+                total_centavos += sub_centavos
+                com_preco += 1
+                detalhes_itens.append({
+                    'produto_id': p['id'],
+                    'nome': p['nome'],
+                    'medida': p['medida'],
+                    'unidade': p['unidade'],
+                    'quantidade': x['quantidade'],
+                    'preco_unitario': info['preco_unitario'],
+                    'preco_base': info['preco_base'],
+                    'unidade_base': info['unidade_base'],
+                    'data_compra': info['data_compra'],
+                    'subtotal': round(sub_centavos / 100.0, 2),
+                    'sem_preco': False,
+                })
+            else:
+                sem_preco += 1
+                detalhes_itens.append({
+                    'produto_id': p['id'],
+                    'nome': p['nome'],
+                    'medida': p['medida'],
+                    'unidade': p['unidade'],
+                    'quantidade': x['quantidade'],
+                    'preco_unitario': None,
+                    'preco_base': None,
+                    'unidade_base': None,
+                    'data_compra': None,
+                    'subtotal': 0.0,
+                    'sem_preco': True,
+                })
+        resultado_mercados.append({
+            'mercado_id': m['id'],
+            'mercado_nome': m['nome'],
+            'total_estimado': round(total_centavos / 100.0, 2),
+            'itens_com_preco': com_preco,
+            'itens_sem_preco': sem_preco,
+            'itens': detalhes_itens,
+        })
+
+    resultado_mercados.sort(key=lambda r: (r['itens_sem_preco'], r['total_estimado']))
+    return {'total_itens': len(itens_resolvidos), 'mercados': resultado_mercados}
 
 # Email Reminder Service
 def send_email_notification(to_email, subject, body_html):
@@ -1416,7 +2043,9 @@ class AppRequestHandler(BaseHTTPRequestHandler):
         elif path == '/api/backup':
             backup = {}
             for table in ['config', 'meses', 'categorias', 'limites_categoria', 'cartoes', 'lancamentos',
-                          'contas_fixas', 'contas_fixas_status', 'rendas_extras', 'dividas', 'dividas_pagamentos', 'reserva_movimentacoes']:
+                          'contas_fixas', 'contas_fixas_status', 'rendas_extras', 'dividas', 'dividas_pagamentos',
+                          'reserva_movimentacoes', 'mercados', 'categorias_item', 'produtos',
+                          'compras_mercado', 'compra_itens', 'compra_pagamentos']:
                 c.execute(f"SELECT * FROM {table}")
                 rows = [dict(r) for r in c.fetchall()]
                 if table == 'config':
@@ -1456,6 +2085,106 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 conn.close()
                 return self.send_json({'error': f'Erro ao exportar banco: {str(e)}'}, 500)
+
+        # 14. Aba Mercado (GET)
+        elif path == '/api/mercado/mercados':
+            qs = urllib.parse.parse_qs(parsed.query)
+            ativos_only = qs.get('ativos', ['0'])[0] == '1'
+            if ativos_only:
+                c.execute("SELECT id, nome, ativo, ordem, criado_em FROM mercados WHERE ativo = 1 ORDER BY ordem ASC, id ASC")
+            else:
+                c.execute("SELECT id, nome, ativo, ordem, criado_em FROM mercados ORDER BY ordem ASC, id ASC")
+            rows = [dict(r) for r in c.fetchall()]
+            conn.close()
+            return self.send_json(rows)
+
+        elif path == '/api/mercado/categorias-item':
+            c.execute("SELECT id, nome, ordem FROM categorias_item ORDER BY ordem ASC, id ASC")
+            rows = [dict(r) for r in c.fetchall()]
+            conn.close()
+            return self.send_json(rows)
+
+        elif path == '/api/mercado/produtos':
+            qs = urllib.parse.parse_qs(parsed.query)
+            q = normalizar_nome_produto(qs.get('q', [''])[0])
+            mercado_id_raw = qs.get('mercado_id', [None])[0]
+            if q:
+                c.execute("""
+                SELECT p.*, cat.nome AS categoria_item_nome
+                FROM produtos p
+                LEFT JOIN categorias_item cat ON p.categoria_item_id = cat.id
+                WHERE p.nome_normalizado LIKE ?
+                ORDER BY p.nome ASC, p.medida ASC
+                LIMIT 30
+                """, (f"%{q}%",))
+            else:
+                c.execute("""
+                SELECT p.*, cat.nome AS categoria_item_nome
+                FROM produtos p
+                LEFT JOIN categorias_item cat ON p.categoria_item_id = cat.id
+                ORDER BY p.nome ASC, p.medida ASC
+                LIMIT 100
+                """)
+            prods = [dict(r) for r in c.fetchall()]
+            if mercado_id_raw and prods:
+                try:
+                    mid = int(mercado_id_raw)
+                    pids = [p['id'] for p in prods]
+                    placeholders = ','.join(['?'] * len(pids))
+                    c.execute(f"""
+                    SELECT ci.produto_id, ci.preco_unitario, ci.preco_centavos, cm.data_compra
+                    FROM compra_itens ci
+                    JOIN compras_mercado cm ON ci.compra_id = cm.id
+                    WHERE cm.status = 'finalizada' AND cm.mercado_id = ? AND ci.produto_id IN ({placeholders})
+                    ORDER BY cm.data_compra DESC, cm.id DESC
+                    """, [mid] + pids)
+                    ult_map = {}
+                    for r in c.fetchall():
+                        if r['produto_id'] not in ult_map:
+                            ult_map[r['produto_id']] = {
+                                'ultimo_preco': r['preco_unitario'],
+                                'ultima_data': r['data_compra'],
+                            }
+                    for p in prods:
+                        info = ult_map.get(p['id'])
+                        p['ultimo_preco'] = info['ultimo_preco'] if info else None
+                        p['ultima_data'] = info['ultima_data'] if info else None
+                except ValueError:
+                    pass
+            conn.close()
+            return self.send_json(prods)
+
+        elif path == '/api/mercado/compras':
+            qs = urllib.parse.parse_qs(parsed.query)
+            status_f = qs.get('status', [''])[0]
+            sql = """
+            SELECT cm.*, m.nome AS mercado_nome,
+                   (SELECT COUNT(*) FROM compra_itens ci WHERE ci.compra_id = cm.id) AS itens_count,
+                   (SELECT COUNT(*) FROM lancamentos l WHERE l.compra_mercado_id = cm.id) AS lancamentos_count
+            FROM compras_mercado cm
+            JOIN mercados m ON cm.mercado_id = m.id
+            """
+            params = []
+            if status_f in ('rascunho', 'finalizada'):
+                sql += " WHERE cm.status = ?"
+                params.append(status_f)
+            sql += " ORDER BY cm.data_compra DESC, cm.id DESC"
+            c.execute(sql, params)
+            rows = [dict(r) for r in c.fetchall()]
+            conn.close()
+            return self.send_json(rows)
+
+        elif path.startswith('/api/mercado/compras/'):
+            try:
+                cid = int(path.split('/api/mercado/compras/')[1].rstrip('/'))
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID de compra inválido.'}, 400)
+            detalhes = build_compra_detalhes(c, cid)
+            conn.close()
+            if not detalhes:
+                return self.send_json({'error': 'Compra não encontrada.'}, 404)
+            return self.send_json(detalhes)
 
         conn.close()
         return self.send_json({'error': 'Rota não encontrada.'}, 404)
@@ -2004,7 +2733,8 @@ class AppRequestHandler(BaseHTTPRequestHandler):
                 return self.send_json({'error': 'Formato de backup inválido.'}, 400)
             try:
                 conn.execute("PRAGMA foreign_keys = OFF")
-                order = ['dividas_pagamentos', 'reserva_movimentacoes', 'rendas_extras', 'contas_fixas_status',
+                order = ['compra_pagamentos', 'compra_itens', 'compras_mercado', 'produtos', 'categorias_item', 'mercados',
+                         'dividas_pagamentos', 'dividas', 'reserva_movimentacoes', 'rendas_extras', 'contas_fixas_status',
                          'lancamentos', 'limites_categoria', 'contas_fixas', 'cartoes', 'categorias', 'meses', 'config']
                 # Delete tables in safe order
                 for table in order:
@@ -2016,7 +2746,9 @@ class AppRequestHandler(BaseHTTPRequestHandler):
 
                 # Insert in reverse (parent first)
                 insert_order = ['config', 'meses', 'categorias', 'cartoes', 'contas_fixas',
-                                'limites_categoria', 'lancamentos', 'contas_fixas_status',
+                                'limites_categoria', 'mercados', 'categorias_item', 'produtos',
+                                'compras_mercado', 'compra_itens', 'compra_pagamentos',
+                                'lancamentos', 'contas_fixas_status',
                                 'rendas_extras', 'dividas', 'dividas_pagamentos', 'reserva_movimentacoes']
                 for table in insert_order:
                     rows = backup.get(table)
@@ -2040,6 +2772,248 @@ class AppRequestHandler(BaseHTTPRequestHandler):
                 conn.execute("PRAGMA foreign_keys = ON")
                 conn.close()
                 return self.send_json({'error': f'Erro ao restaurar: {str(e)}'}, 500)
+
+        # Aba Mercado (POST)
+        elif path == '/api/mercado/mercados':
+            nome = str(body.get('nome', '') or '').strip()
+            if not nome or len(nome) > MERCADO_MAX_TEXT:
+                conn.close()
+                return self.send_json({'error': 'Nome do mercado inválido.'}, 400)
+            ativo = 1 if body.get('ativo', 1) else 0
+            try:
+                ordem = int(body.get('ordem', 0) or 0)
+            except (TypeError, ValueError):
+                ordem = 0
+            if ordem <= 0:
+                c.execute("SELECT COALESCE(MAX(ordem), 0) + 1 AS prox FROM mercados")
+                ordem = int(c.fetchone()['prox'])
+            try:
+                c.execute(
+                    "INSERT INTO mercados (nome, ativo, ordem, criado_em) VALUES (?, ?, ?, ?)",
+                    (nome, ativo, ordem, datetime.now().isoformat()),
+                )
+                mid = c.lastrowid
+                conn.commit()
+                conn.close()
+                return self.send_json({'success': True, 'id': mid, 'nome': nome})
+            except sqlite3.IntegrityError:
+                conn.close()
+                return self.send_json({'error': 'Já existe um mercado com este nome.'}, 400)
+
+        elif path == '/api/mercado/categorias-item':
+            nome = str(body.get('nome', '') or '').strip()
+            if not nome or len(nome) > MERCADO_MAX_TEXT:
+                conn.close()
+                return self.send_json({'error': 'Nome da categoria de item inválido.'}, 400)
+            try:
+                ordem = int(body.get('ordem', 0) or 0)
+            except (TypeError, ValueError):
+                ordem = 0
+            if ordem <= 0:
+                c.execute("SELECT COALESCE(MAX(ordem), 0) + 1 AS prox FROM categorias_item")
+                ordem = int(c.fetchone()['prox'])
+            try:
+                c.execute("INSERT INTO categorias_item (nome, ordem) VALUES (?, ?)", (nome, ordem))
+                cid = c.lastrowid
+                conn.commit()
+                conn.close()
+                return self.send_json({'success': True, 'id': cid, 'nome': nome})
+            except sqlite3.IntegrityError:
+                conn.close()
+                return self.send_json({'error': 'Categoria de item já existe.'}, 400)
+
+        elif path == '/api/mercado/produtos':
+            try:
+                prod = get_or_create_produto(
+                    c,
+                    body.get('nome'),
+                    body.get('medida', 1),
+                    body.get('unidade', 'un'),
+                    body.get('categoria_item_id'),
+                )
+                conn.commit()
+                conn.close()
+                return self.send_json({'success': True, 'produto': prod})
+            except ValueError as e:
+                conn.close()
+                return self.send_json({'error': str(e)}, 400)
+
+        elif path == '/api/mercado/compras':
+            try:
+                mercado_id = int(body.get('mercado_id'))
+            except (TypeError, ValueError):
+                conn.close()
+                return self.send_json({'error': 'Mercado inválido.'}, 400)
+            c.execute("SELECT id FROM mercados WHERE id = ?", (mercado_id,))
+            if not c.fetchone():
+                conn.close()
+                return self.send_json({'error': 'Mercado não encontrado.'}, 400)
+
+            data_compra = str(body.get('data_compra') or date.today().isoformat()).strip()
+            if not re.match(r'^\d{4}-\d{2}-\d{2}$', data_compra):
+                conn.close()
+                return self.send_json({'error': 'Data inválida (use YYYY-MM-DD).'}, 400)
+            mes_ref = str(body.get('mes_ref') or data_compra[:7]).strip()
+            observacao = str(body.get('observacao', '') or '').strip()[:300]
+            now_str = datetime.now().isoformat()
+
+            c.execute("""
+            INSERT INTO compras_mercado (mercado_id, data_compra, mes_ref, status, total_centavos, total, observacao, criado_em, atualizado_em)
+            VALUES (?, ?, ?, 'rascunho', 0, 0.0, ?, ?, ?)
+            """, (mercado_id, data_compra, mes_ref, observacao, now_str, now_str))
+            compra_id = c.lastrowid
+            conn.commit()
+            detalhes = build_compra_detalhes(c, compra_id)
+            conn.close()
+            return self.send_json({'success': True, 'id': compra_id, **detalhes})
+
+        elif path.startswith('/api/mercado/compras/') and path.endswith('/itens'):
+            try:
+                compra_id = int(path.split('/api/mercado/compras/')[1].split('/itens')[0])
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID de compra inválido.'}, 400)
+            c.execute("SELECT * FROM compras_mercado WHERE id = ?", (compra_id,))
+            compra_row = c.fetchone()
+            if not compra_row:
+                conn.close()
+                return self.send_json({'error': 'Compra não encontrada.'}, 404)
+
+            try:
+                qtd = round(float(body.get('quantidade', 1)), 3)
+            except (TypeError, ValueError):
+                conn.close()
+                return self.send_json({'error': 'Quantidade inválida.'}, 400)
+            if qtd <= 0:
+                conn.close()
+                return self.send_json({'error': 'Quantidade deve ser maior que zero.'}, 400)
+
+            try:
+                preco_centavos = to_centavos(body.get('preco_unitario', 0))
+            except Exception:
+                conn.close()
+                return self.send_json({'error': 'Preço inválido.'}, 400)
+            if preco_centavos < 0:
+                conn.close()
+                return self.send_json({'error': 'Preço não pode ser negativo.'}, 400)
+
+            try:
+                if body.get('produto_id'):
+                    pid = int(body.get('produto_id'))
+                    c.execute("SELECT * FROM produtos WHERE id = ?", (pid,))
+                    prow = c.fetchone()
+                    if not prow:
+                        raise ValueError('Produto não encontrado.')
+                else:
+                    prow = get_or_create_produto(
+                        c,
+                        body.get('nome'),
+                        body.get('medida', 1),
+                        body.get('unidade', 'un'),
+                        body.get('categoria_item_id'),
+                    )
+                    pid = prow['id']
+            except (ValueError, TypeError) as e:
+                conn.close()
+                return self.send_json({'error': str(e)}, 400)
+
+            total_item_cent = calcular_total_item_centavos(qtd, preco_centavos)
+            c.execute("SELECT COALESCE(MAX(ordem), 0) + 1 AS prox FROM compra_itens WHERE compra_id = ?", (compra_id,))
+            ordem = int(c.fetchone()['prox'])
+            c.execute("""
+            INSERT INTO compra_itens (compra_id, produto_id, quantidade, preco_centavos, preco_unitario, total_centavos, total_item, ordem)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (compra_id, pid, qtd, preco_centavos, round(preco_centavos / 100.0, 2), total_item_cent, round(total_item_cent / 100.0, 2), ordem))
+            item_id = c.lastrowid
+            recalcular_total_compra(c, compra_id)
+            conn.commit()
+            detalhes = build_compra_detalhes(c, compra_id)
+            conn.close()
+            return self.send_json({'success': True, 'item_id': item_id, **detalhes})
+
+        elif path.startswith('/api/mercado/compras/') and path.endswith('/finalizar'):
+            try:
+                compra_id = int(path.split('/api/mercado/compras/')[1].split('/finalizar')[0])
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID de compra inválido.'}, 400)
+            c.execute("SELECT cm.*, m.nome AS mercado_nome FROM compras_mercado cm JOIN mercados m ON cm.mercado_id = m.id WHERE cm.id = ?", (compra_id,))
+            compra_row = c.fetchone()
+            if not compra_row:
+                conn.close()
+                return self.send_json({'error': 'Compra não encontrada.'}, 404)
+            if compra_row['status'] == 'finalizada':
+                conn.close()
+                return self.send_json({'error': 'Esta compra já foi finalizada. Use PUT para editar.'}, 400)
+
+            st, res = aplicar_pagamentos_e_lancamentos(c, compra_row, compra_row['mercado_nome'], body.get('pagamentos'))
+            if st != 200:
+                conn.rollback()
+                conn.close()
+                return self.send_json(res, st)
+
+            c.execute("UPDATE compras_mercado SET status = 'finalizada', atualizado_em = ? WHERE id = ?",
+                      (datetime.now().isoformat(), compra_id))
+            conn.commit()
+            detalhes = build_compra_detalhes(c, compra_id)
+            conn.close()
+            return self.send_json({'success': True, 'message': 'Compra finalizada e lançada no mês!', **detalhes})
+
+        elif path.startswith('/api/mercado/compras/') and path.endswith('/usar-como-lista'):
+            try:
+                orig_id = int(path.split('/api/mercado/compras/')[1].split('/usar-como-lista')[0])
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID de compra inválido.'}, 400)
+            c.execute("SELECT * FROM compras_mercado WHERE id = ?", (orig_id,))
+            orig = c.fetchone()
+            if not orig:
+                conn.close()
+                return self.send_json({'error': 'Compra original não encontrada.'}, 404)
+
+            mercado_id = int(body.get('mercado_id') or orig['mercado_id'])
+            c.execute("SELECT id FROM mercados WHERE id = ?", (mercado_id,))
+            if not c.fetchone():
+                conn.close()
+                return self.send_json({'error': 'Mercado destino não encontrado.'}, 400)
+
+            data_compra = str(body.get('data_compra') or date.today().isoformat()).strip()
+            mes_ref = str(body.get('mes_ref') or data_compra[:7]).strip()
+            preco_modo = body.get('preco_modo', 'vazio')  # 'vazio' ou 'anterior'
+            now_str = datetime.now().isoformat()
+
+            c.execute("""
+            INSERT INTO compras_mercado (mercado_id, data_compra, mes_ref, status, total_centavos, total, observacao, criado_em, atualizado_em)
+            VALUES (?, ?, ?, 'rascunho', 0, 0.0, ?, ?, ?)
+            """, (mercado_id, data_compra, mes_ref, f"Lista copiada da compra #{orig_id}", now_str, now_str))
+            novo_id = c.lastrowid
+
+            c.execute("SELECT * FROM compra_itens WHERE compra_id = ? ORDER BY ordem ASC, id ASC", (orig_id,))
+            for it in c.fetchall():
+                p_cent = int(it['preco_centavos']) if preco_modo == 'anterior' else 0
+                t_cent = calcular_total_item_centavos(it['quantidade'], p_cent)
+                c.execute("""
+                INSERT INTO compra_itens (compra_id, produto_id, quantidade, preco_centavos, preco_unitario, total_centavos, total_item, ordem)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, (novo_id, it['produto_id'], it['quantidade'], p_cent, round(p_cent / 100.0, 2), t_cent, round(t_cent / 100.0, 2), it['ordem']))
+            recalcular_total_compra(c, novo_id)
+            conn.commit()
+            detalhes = build_compra_detalhes(c, novo_id)
+            conn.close()
+            return self.send_json({'success': True, 'id': novo_id, **detalhes})
+
+        elif path == '/api/mercado/lista-comparar':
+            itens_in = body.get('itens')
+            if not isinstance(itens_in, list) or len(itens_in) == 0:
+                conn.close()
+                return self.send_json({'error': 'Informe pelo menos um item para comparar.'}, 400)
+            try:
+                resultado = comparar_lista_mercados(c, itens_in)
+                conn.close()
+                return self.send_json(resultado)
+            except ValueError as e:
+                conn.close()
+                return self.send_json({'error': str(e)}, 400)
 
         conn.close()
         return self.send_json({'error': 'Rota POST não encontrada.'}, 404)
@@ -2211,6 +3185,207 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             conn.close()
             return self.send_json({'success': True})
 
+        # Aba Mercado (PUT)
+        elif path.startswith('/api/mercado/mercados/'):
+            try:
+                mid = int(path.split('/api/mercado/mercados/')[1].rstrip('/'))
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID de mercado inválido.'}, 400)
+            c.execute("SELECT * FROM mercados WHERE id = ?", (mid,))
+            row = c.fetchone()
+            if not row:
+                conn.close()
+                return self.send_json({'error': 'Mercado não encontrado.'}, 404)
+            nome = str(body.get('nome', row['nome']) or '').strip()
+            if not nome or len(nome) > MERCADO_MAX_TEXT:
+                conn.close()
+                return self.send_json({'error': 'Nome do mercado inválido.'}, 400)
+            ativo = 1 if body.get('ativo', row['ativo']) else 0
+            ordem = int(body.get('ordem', row['ordem']) or row['ordem'])
+            try:
+                c.execute("UPDATE mercados SET nome = ?, ativo = ?, ordem = ? WHERE id = ?", (nome, ativo, ordem, mid))
+                conn.commit()
+                conn.close()
+                return self.send_json({'success': True})
+            except sqlite3.IntegrityError:
+                conn.close()
+                return self.send_json({'error': 'Já existe um mercado com este nome.'}, 400)
+
+        elif path.startswith('/api/mercado/categorias-item/'):
+            try:
+                cid = int(path.split('/api/mercado/categorias-item/')[1].rstrip('/'))
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID inválido.'}, 400)
+            c.execute("SELECT * FROM categorias_item WHERE id = ?", (cid,))
+            row = c.fetchone()
+            if not row:
+                conn.close()
+                return self.send_json({'error': 'Categoria de item não encontrada.'}, 404)
+            nome = str(body.get('nome', row['nome']) or '').strip()
+            if not nome or len(nome) > MERCADO_MAX_TEXT:
+                conn.close()
+                return self.send_json({'error': 'Nome inválido.'}, 400)
+            ordem = int(body.get('ordem', row['ordem']) or row['ordem'])
+            try:
+                c.execute("UPDATE categorias_item SET nome = ?, ordem = ? WHERE id = ?", (nome, ordem, cid))
+                conn.commit()
+                conn.close()
+                return self.send_json({'success': True})
+            except sqlite3.IntegrityError:
+                conn.close()
+                return self.send_json({'error': 'Categoria de item já existe.'}, 400)
+
+        elif re.match(r'^/api/mercado/compras/\d+/itens/\d+$', path):
+            parts = path.strip('/').split('/')
+            compra_id = int(parts[3])
+            item_id = int(parts[5])
+            c.execute("SELECT * FROM compras_mercado WHERE id = ?", (compra_id,))
+            compra_row = c.fetchone()
+            if not compra_row:
+                conn.close()
+                return self.send_json({'error': 'Compra não encontrada.'}, 404)
+            if compra_row['status'] == 'finalizada':
+                conn.close()
+                return self.send_json({'error': 'Compra finalizada: edite via PUT /api/mercado/compras/<id> informando os pagamentos.'}, 400)
+
+            c.execute("SELECT * FROM compra_itens WHERE id = ? AND compra_id = ?", (item_id, compra_id))
+            it_row = c.fetchone()
+            if not it_row:
+                conn.close()
+                return self.send_json({'error': 'Item não encontrado.'}, 404)
+
+            try:
+                qtd = round(float(body.get('quantidade', it_row['quantidade'])), 3)
+            except (TypeError, ValueError):
+                conn.close()
+                return self.send_json({'error': 'Quantidade inválida.'}, 400)
+            if qtd <= 0:
+                conn.close()
+                return self.send_json({'error': 'Quantidade deve ser maior que zero.'}, 400)
+
+            try:
+                preco_centavos = to_centavos(body.get('preco_unitario', it_row['preco_unitario']))
+            except Exception:
+                conn.close()
+                return self.send_json({'error': 'Preço inválido.'}, 400)
+            if preco_centavos < 0:
+                conn.close()
+                return self.send_json({'error': 'Preço não pode ser negativo.'}, 400)
+
+            prod_id = it_row['produto_id']
+            if body.get('nome') is not None:
+                try:
+                    prow = get_or_create_produto(
+                        c,
+                        body.get('nome'),
+                        body.get('medida', 1),
+                        body.get('unidade', 'un'),
+                        body.get('categoria_item_id'),
+                    )
+                    prod_id = prow['id']
+                except ValueError as e:
+                    conn.close()
+                    return self.send_json({'error': str(e)}, 400)
+
+            total_item_cent = calcular_total_item_centavos(qtd, preco_centavos)
+            c.execute("""
+            UPDATE compra_itens
+            SET produto_id = ?, quantidade = ?, preco_centavos = ?, preco_unitario = ?, total_centavos = ?, total_item = ?
+            WHERE id = ? AND compra_id = ?
+            """, (prod_id, qtd, preco_centavos, round(preco_centavos / 100.0, 2), total_item_cent, round(total_item_cent / 100.0, 2), item_id, compra_id))
+            recalcular_total_compra(c, compra_id)
+            conn.commit()
+            detalhes = build_compra_detalhes(c, compra_id)
+            conn.close()
+            return self.send_json({'success': True, **detalhes})
+
+        elif path.startswith('/api/mercado/compras/'):
+            try:
+                compra_id = int(path.split('/api/mercado/compras/')[1].rstrip('/'))
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID de compra inválido.'}, 400)
+            c.execute("SELECT * FROM compras_mercado WHERE id = ?", (compra_id,))
+            compra_row = c.fetchone()
+            if not compra_row:
+                conn.close()
+                return self.send_json({'error': 'Compra não encontrada.'}, 404)
+
+            mercado_id = int(body.get('mercado_id', compra_row['mercado_id']))
+            c.execute("SELECT id, nome FROM mercados WHERE id = ?", (mercado_id,))
+            m_row = c.fetchone()
+            if not m_row:
+                conn.close()
+                return self.send_json({'error': 'Mercado não encontrado.'}, 400)
+
+            data_compra = str(body.get('data_compra', compra_row['data_compra']) or '').strip()
+            if not re.match(r'^\d{4}-\d{2}-\d{2}$', data_compra):
+                conn.close()
+                return self.send_json({'error': 'Data inválida (use YYYY-MM-DD).'}, 400)
+            mes_ref = str(body.get('mes_ref') or data_compra[:7]).strip()
+            observacao = str(body.get('observacao', compra_row['observacao'] or '') or '').strip()[:300]
+
+            try:
+                c.execute("""
+                UPDATE compras_mercado
+                SET mercado_id = ?, data_compra = ?, mes_ref = ?, observacao = ?, atualizado_em = ?
+                WHERE id = ?
+                """, (mercado_id, data_compra, mes_ref, observacao, datetime.now().isoformat(), compra_id))
+
+                if 'itens' in body and isinstance(body['itens'], list):
+                    c.execute("DELETE FROM compra_itens WHERE compra_id = ?", (compra_id,))
+                    for idx, it in enumerate(body['itens'], start=1):
+                        qtd = round(float(it.get('quantidade', 1)), 3)
+                        if qtd <= 0:
+                            raise ValueError(f'Quantidade inválida no item #{idx}.')
+                        preco_centavos = to_centavos(it.get('preco_unitario', 0))
+                        if preco_centavos < 0:
+                            raise ValueError(f'Preço inválido no item #{idx}.')
+                        if it.get('produto_id'):
+                            pid = int(it['produto_id'])
+                            c.execute("SELECT id FROM produtos WHERE id = ?", (pid,))
+                            if not c.fetchone():
+                                raise ValueError(f'Produto #{pid} não encontrado.')
+                        else:
+                            prow = get_or_create_produto(
+                                c, it.get('nome'), it.get('medida', 1), it.get('unidade', 'un'), it.get('categoria_item_id')
+                            )
+                            pid = prow['id']
+                        t_cent = calcular_total_item_centavos(qtd, preco_centavos)
+                        c.execute("""
+                        INSERT INTO compra_itens (compra_id, produto_id, quantidade, preco_centavos, preco_unitario, total_centavos, total_item, ordem)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (compra_id, pid, qtd, preco_centavos, round(preco_centavos / 100.0, 2), t_cent, round(t_cent / 100.0, 2), idx))
+                    recalcular_total_compra(c, compra_id)
+
+                if compra_row['status'] == 'finalizada':
+                    c.execute("SELECT * FROM compras_mercado WHERE id = ?", (compra_id,))
+                    updated_compra = c.fetchone()
+                    pagamentos_in = body.get('pagamentos')
+                    if pagamentos_in is None:
+                        c.execute("SELECT cartao_id, valor, parcelado, total_parcelas FROM compra_pagamentos WHERE compra_id = ?", (compra_id,))
+                        pagamentos_in = [dict(r) for r in c.fetchall()]
+                    st, res = aplicar_pagamentos_e_lancamentos(c, updated_compra, m_row['nome'], pagamentos_in)
+                    if st != 200:
+                        conn.rollback()
+                        conn.close()
+                        return self.send_json(res, st)
+
+                conn.commit()
+                detalhes = build_compra_detalhes(c, compra_id)
+                conn.close()
+                return self.send_json({'success': True, **detalhes})
+            except ValueError as e:
+                conn.rollback()
+                conn.close()
+                return self.send_json({'error': str(e)}, 400)
+            except Exception as e:
+                conn.rollback()
+                conn.close()
+                return self.send_json({'error': f'Erro ao atualizar compra: {str(e)}'}, 500)
+
         conn.close()
         return self.send_json({'error': 'Rota PUT não encontrada.'}, 404)
 
@@ -2285,6 +3460,81 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             conn.commit()
             conn.close()
             return self.send_json({'success': True})
+
+        # Aba Mercado (DELETE)
+        elif path.startswith('/api/mercado/mercados/'):
+            try:
+                mid = int(path.split('/api/mercado/mercados/')[1].rstrip('/'))
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID de mercado inválido.'}, 400)
+            c.execute("SELECT COUNT(*) FROM compras_mercado WHERE mercado_id = ?", (mid,))
+            if c.fetchone()[0] > 0:
+                conn.close()
+                return self.send_json({'error': 'Este mercado já possui compras registradas e não pode ser apagado. Desative-o se não quiser mais usá-lo.'}, 400)
+            c.execute("DELETE FROM mercados WHERE id = ?", (mid,))
+            if c.rowcount == 0:
+                conn.close()
+                return self.send_json({'error': 'Mercado não encontrado.'}, 404)
+            conn.commit()
+            conn.close()
+            return self.send_json({'success': True})
+
+        elif path.startswith('/api/mercado/categorias-item/'):
+            try:
+                cid = int(path.split('/api/mercado/categorias-item/')[1].rstrip('/'))
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID inválido.'}, 400)
+            c.execute("UPDATE produtos SET categoria_item_id = NULL WHERE categoria_item_id = ?", (cid,))
+            c.execute("DELETE FROM categorias_item WHERE id = ?", (cid,))
+            if c.rowcount == 0:
+                conn.close()
+                return self.send_json({'error': 'Categoria de item não encontrada.'}, 404)
+            conn.commit()
+            conn.close()
+            return self.send_json({'success': True})
+
+        elif re.match(r'^/api/mercado/compras/\d+/itens/\d+$', path):
+            parts = path.strip('/').split('/')
+            compra_id = int(parts[3])
+            item_id = int(parts[5])
+            c.execute("SELECT status FROM compras_mercado WHERE id = ?", (compra_id,))
+            crow = c.fetchone()
+            if not crow:
+                conn.close()
+                return self.send_json({'error': 'Compra não encontrada.'}, 404)
+            if crow['status'] == 'finalizada':
+                conn.close()
+                return self.send_json({'error': 'Compra finalizada: edite via PUT /api/mercado/compras/<id>.'}, 400)
+            c.execute("DELETE FROM compra_itens WHERE id = ? AND compra_id = ?", (item_id, compra_id))
+            if c.rowcount == 0:
+                conn.close()
+                return self.send_json({'error': 'Item não encontrado.'}, 404)
+            recalcular_total_compra(c, compra_id)
+            conn.commit()
+            detalhes = build_compra_detalhes(c, compra_id)
+            conn.close()
+            return self.send_json({'success': True, **detalhes})
+
+        elif path.startswith('/api/mercado/compras/'):
+            try:
+                compra_id = int(path.split('/api/mercado/compras/')[1].rstrip('/'))
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID de compra inválido.'}, 400)
+            c.execute("SELECT id FROM compras_mercado WHERE id = ?", (compra_id,))
+            if not c.fetchone():
+                conn.close()
+                return self.send_json({'error': 'Compra não encontrada.'}, 404)
+            c.execute("DELETE FROM lancamentos WHERE compra_mercado_id = ?", (compra_id,))
+            deleted_lancs = c.rowcount
+            c.execute("DELETE FROM compra_pagamentos WHERE compra_id = ?", (compra_id,))
+            c.execute("DELETE FROM compra_itens WHERE compra_id = ?", (compra_id,))
+            c.execute("DELETE FROM compras_mercado WHERE id = ?", (compra_id,))
+            conn.commit()
+            conn.close()
+            return self.send_json({'success': True, 'deleted_lancamentos_count': deleted_lancs})
 
         conn.close()
         return self.send_json({'error': 'Rota DELETE não encontrada.'}, 404)
@@ -2463,6 +3713,8 @@ def seed_demo_data():
 
     conn.commit()
     conn.close()
+
+
     return demo_email, demo_pass
 
 def main():

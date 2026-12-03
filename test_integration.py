@@ -1008,11 +1008,208 @@ def run_tests():
 
         print("✓ Teste 37: Guia de e-mail, rel=\"noopener noreferrer\", sem dia_fatura=6 e erro sem vazar senha validados.")
 
+        # Helper local para chamadas Mercado
+        def _m_call(path, method='GET', body_dict=None):
+            data_bytes = json.dumps(body_dict).encode('utf-8') if body_dict is not None else None
+            r = urllib.request.Request(f"{base_url}{path}", data=data_bytes, headers=headers, method=method)
+            try:
+                with urllib.request.urlopen(r) as resp:
+                    return resp.status, json.loads(resp.read().decode('utf-8'))
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read().decode('utf-8'))
+
+        # 38. Aba Mercado: seed inicial, CRUD mercados/categorias_item e normalização de produtos
+        st, mercados_list = _m_call('/api/mercado/mercados')
+        assert st == 200 and len(mercados_list) == 9, f"Esperado 9 mercados padrão, obtido {len(mercados_list)}"
+        assert any(m['nome'] == 'Guanabara' for m in mercados_list)
+        assert any(m['nome'] == 'Atacadão' for m in mercados_list)
+
+        st, cats_item = _m_call('/api/mercado/categorias-item')
+        assert st == 200 and len(cats_item) == 11, f"Esperado 11 categorias de item, obtido {len(cats_item)}"
+
+        st, m_novo = _m_call('/api/mercado/mercados', 'POST', {'nome': 'Mercado Teste Temporário'})
+        assert st == 200 and m_novo['id']
+        st, _ = _m_call(f"/api/mercado/mercados/{m_novo['id']}", 'PUT', {'nome': 'Mercado Renomeado', 'ativo': 0})
+        assert st == 200
+        st, _ = _m_call(f"/api/mercado/mercados/{m_novo['id']}", 'DELETE')
+        assert st == 200
+
+        st, ci_novo = _m_call('/api/mercado/categorias-item', 'POST', {'nome': 'Especiarias Teste'})
+        assert st == 200
+        st, _ = _m_call(f"/api/mercado/categorias-item/{ci_novo['id']}", 'DELETE')
+        assert st == 200
+
+        # Normalização: "Arroz 5kg" == "arroz 5 kg", mas medida diferente = produto diferente
+        _, p1 = _m_call('/api/mercado/produtos', 'POST', {'nome': 'Arroz 5kg', 'medida': 5, 'unidade': 'kg'})
+        _, p2 = _m_call('/api/mercado/produtos', 'POST', {'nome': 'arroz 5 kg', 'medida': 5, 'unidade': 'kg'})
+        _, p3 = _m_call('/api/mercado/produtos', 'POST', {'nome': 'Arroz 1kg', 'medida': 1, 'unidade': 'kg'})
+        assert p1['produto']['id'] == p2['produto']['id'], "Arroz 5kg e arroz 5 kg devem ser o mesmo produto"
+        assert p1['produto']['id'] != p3['produto']['id'], "Medidas diferentes devem gerar produtos diferentes"
+        print("✓ Teste 38: Seed inicial (9 mercados, 11 categorias), CRUD e normalização de produtos validados.")
+
+        # 39. Aba Mercado: rascunho com decimal/centavos exatos, pagamento dividido com parcelas e rejeição de soma errada
+        _, cards_m = _m_call('/api/cartoes')
+        deb_m = next((c for c in cards_m if c['tipo'] == 'debito'), None)
+        if not deb_m:
+            _, deb_m = _m_call('/api/cartoes', 'POST', {'nome': 'Pix Teste Mercado', 'tipo': 'debito'})
+        cred_m = next((c for c in cards_m if c['tipo'] == 'credito'), None)
+        if not cred_m:
+            _, cred_m = _m_call('/api/cartoes', 'POST', {'nome': 'Cartão Teste Mercado', 'tipo': 'credito', 'dia_fechamento': 10, 'dia_vencimento': 20})
+
+        guanabara_id = next(m['id'] for m in mercados_list if m['nome'] == 'Guanabara')
+        assai_id = next(m['id'] for m in mercados_list if m['nome'] == 'Assaí')
+
+        # Compra 1 no Guanabara (rascunho)
+        st, c1 = _m_call('/api/mercado/compras', 'POST', {'mercado_id': guanabara_id, 'data_compra': '2026-11-10'})
+        assert st == 200 and c1['compra']['status'] == 'rascunho'
+        c1_id = c1['id']
+
+        # 1.5 kg * R$ 19.99 = R$ 29.985 -> R$ 29.99 (centavos exatos)
+        st, c1 = _m_call(f"/api/mercado/compras/{c1_id}/itens", 'POST', {
+            'nome': 'Queijo Minas', 'medida': 1, 'unidade': 'kg', 'quantidade': 1.5, 'preco_unitario': 19.99
+        })
+        assert st == 200 and abs(c1['compra']['total'] - 29.99) < 0.001, f"Total esperado 29.99, obtido {c1['compra']['total']}"
+
+        # + 2 un * R$ 10.00 (500 g cada) = R$ 20.00 -> Total = R$ 49.99
+        st, c1 = _m_call(f"/api/mercado/compras/{c1_id}/itens", 'POST', {
+            'nome': 'Café Torrado', 'medida': 500, 'unidade': 'g', 'quantidade': 2, 'preco_unitario': 10.00
+        })
+        assert st == 200 and abs(c1['compra']['total'] - 49.99) < 0.001
+
+        # Segundo rascunho simultâneo (pode haver mais de um rascunho)
+        st, c_rasc2 = _m_call('/api/mercado/compras', 'POST', {'mercado_id': assai_id, 'data_compra': '2026-11-11'})
+        assert st == 200
+        _, rascunhos = _m_call('/api/mercado/compras?status=rascunho')
+        assert len(rascunhos) >= 2
+
+        # Tentar finalizar com soma diferente (49.98 != 49.99) -> deve rejeitar (400)
+        st_err, err_pay = _m_call(f"/api/mercado/compras/{c1_id}/finalizar", 'POST', {
+            'pagamentos': [{'cartao_id': deb_m['id'], 'valor': 49.98}]
+        })
+        assert st_err == 400 and 'diferenca' in err_pay, f"Esperado 400 com diferença, obtido {st_err}: {err_pay}"
+
+        # Finalizar com pagamento dividido: R$ 19.99 no débito + R$ 30.00 em 2x no crédito
+        st_fin, c1_fin = _m_call(f"/api/mercado/compras/{c1_id}/finalizar", 'POST', {
+            'pagamentos': [
+                {'cartao_id': deb_m['id'], 'valor': 19.99},
+                {'cartao_id': cred_m['id'], 'valor': 30.00, 'parcelado': 1, 'total_parcelas': 2},
+            ]
+        })
+        assert st_fin == 200 and c1_fin['compra']['status'] == 'finalizada'
+        # Deve ter criado 1 lançamento à vista + 2 parcelas = 3 lançamentos vinculados
+        assert len(c1_fin['lancamentos_vinculados']) == 3, f"Esperado 3 lançamentos, obtido {len(c1_fin['lancamentos_vinculados'])}"
+        assert all(l['descricao'].startswith('Mercado: Guanabara') for l in c1_fin['lancamentos_vinculados'])
+
+        # Mercado com compra não pode ser apagado (400)
+        st_del_m, _ = _m_call(f"/api/mercado/mercados/{guanabara_id}", 'DELETE')
+        assert st_del_m == 400
+
+        # Editar compra finalizada (alterar quantidade do Café para 3 -> total 59.99) e regenerar pagamentos sem duplicar
+        st_ed, c1_ed = _m_call(f"/api/mercado/compras/{c1_id}", 'PUT', {
+            'mercado_id': guanabara_id,
+            'data_compra': '2026-11-10',
+            'itens': [
+                {'nome': 'Queijo Minas', 'medida': 1, 'unidade': 'kg', 'quantidade': 1.5, 'preco_unitario': 19.99},
+                {'nome': 'Café Torrado', 'medida': 500, 'unidade': 'g', 'quantidade': 3, 'preco_unitario': 10.00},
+            ],
+            'pagamentos': [
+                {'cartao_id': deb_m['id'], 'valor': 59.99},
+            ],
+        })
+        assert st_ed == 200 and abs(c1_ed['compra']['total'] - 59.99) < 0.001
+        assert len(c1_ed['lancamentos_vinculados']) == 1, "Ao editar para 1 pagamento, os 3 lançamentos antigos devem ser substituídos por 1"
+        print("✓ Teste 39: Totais exatos em centavos, rascunhos múltiplos, pagamento dividido com parcelas, rejeição de soma errada e edição sem duplicar validados.")
+
+        # 40. Comparação de preços por kg/L, "Usar como lista" e Lista de compras com itens sem preço
+        # Compra 2 no Assaí com Café Torrado 500g mais barato (R$ 8.00 -> R$ 16.00/kg vs R$ 20.00/kg no Guanabara)
+        # e Leite 1L (R$ 4.50/L)
+        _, c2 = _m_call('/api/mercado/compras', 'POST', {'mercado_id': assai_id, 'data_compra': '2026-11-12'})
+        _m_call(f"/api/mercado/compras/{c2['id']}/itens", 'POST', {
+            'nome': 'Café Torrado', 'medida': 500, 'unidade': 'g', 'quantidade': 1, 'preco_unitario': 8.00
+        })
+        _m_call(f"/api/mercado/compras/{c2['id']}/itens", 'POST', {
+            'nome': 'Leite Integral', 'medida': 1, 'unidade': 'L', 'quantidade': 2, 'preco_unitario': 4.50
+        })
+        st_f2, _ = _m_call(f"/api/mercado/compras/{c2['id']}/finalizar", 'POST', {
+            'pagamentos': [{'cartao_id': deb_m['id'], 'valor': 17.00}]
+        })
+        assert st_f2 == 200
+
+        # Usar compra 1 como lista no Assaí (preço vazio)
+        st_ul, c_lista = _m_call(f"/api/mercado/compras/{c1_id}/usar-como-lista", 'POST', {
+            'mercado_id': assai_id, 'preco_modo': 'vazio'
+        })
+        assert st_ul == 200 and c_lista['compra']['status'] == 'rascunho' and len(c_lista['itens']) == 2
+        assert abs(c_lista['compra']['total'] - 0.0) < 0.001
+
+        # Comparar lista com Café Torrado (tem nos 2) + Leite Integral (só no Assaí) + Produto Inédito (em nenhum)
+        st_cmp, cmp_res = _m_call('/api/mercado/lista-comparar', 'POST', {
+            'itens': [
+                {'nome': 'Café Torrado', 'medida': 500, 'unidade': 'g', 'quantidade': 2},
+                {'nome': 'Leite Integral', 'medida': 1, 'unidade': 'L', 'quantidade': 2},
+                {'nome': 'Biscoito Novo', 'medida': 200, 'unidade': 'g', 'quantidade': 1},
+            ]
+        })
+        assert st_cmp == 200
+        assai_cmp = next(m for m in cmp_res['mercados'] if m['mercado_id'] == assai_id)
+        guanabara_cmp = next(m for m in cmp_res['mercados'] if m['mercado_id'] == guanabara_id)
+        assert assai_cmp['itens_com_preco'] == 2 and assai_cmp['itens_sem_preco'] == 1
+        assert abs(assai_cmp['total_estimado'] - 25.00) < 0.001  # 2*8 + 2*4.50
+        assert guanabara_cmp['itens_com_preco'] == 1 and guanabara_cmp['itens_sem_preco'] == 2
+        cafe_assai = next(i for i in assai_cmp['itens'] if 'Café' in i['nome'])
+        assert abs(cafe_assai['preco_base'] - 16.00) < 0.01 and cafe_assai['unidade_base'] == 'kg'
+        print("✓ Teste 40: Normalização R$/kg e R$/L, Usar como Lista e comparação com contagem de itens sem preço validados.")
+
+        # 41. Backup & Restore com tabelas Mercado + exclusão sem órfãos + migração de banco legado
+        _, bkp_m = _m_call('/api/backup')
+        for tbl in ('mercados', 'categorias_item', 'produtos', 'compras_mercado', 'compra_itens', 'compra_pagamentos'):
+            assert tbl in bkp_m, f"Tabela {tbl} ausente no /api/backup"
+
+        # Apagar compra finalizada c2 -> deve apagar compra + lançamento sem deixar órfãos
+        st_dc2, res_dc2 = _m_call(f"/api/mercado/compras/{c2['id']}", 'DELETE')
+        assert st_dc2 == 200 and res_dc2['deleted_lancamentos_count'] == 1
+        _, mes_11_chk = _m_call('/api/mes/2026-11')
+        ids_11 = [it['id'] for g in mes_11_chk['por_categoria'] for it in g['itens']]
+        assert len(ids_11) == 1  # só sobrou o lançamento da c1
+
+        # Restaurar backup -> c2 e seu lançamento devem voltar sem duplicar
+        st_rst_m, _ = _m_call('/api/restore', 'POST', bkp_m)
+        assert st_rst_m == 200
+        st_c2_after, c2_after = _m_call(f"/api/mercado/compras/{c2['id']}")
+        assert st_c2_after == 200 and len(c2_after['lancamentos_vinculados']) == 1
+
+        # Migração segura: banco legado sem coluna compra_mercado_id
+        legacy_db = os.path.join(tempfile.gettempdir(), 'test_legacy_mercado.db')
+        if os.path.exists(legacy_db):
+            os.remove(legacy_db)
+        old_db_path = server.DB_PATH
+        try:
+            conn_leg = sqlite3.connect(legacy_db)
+            conn_leg.execute("CREATE TABLE categorias (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT UNIQUE, cor TEXT, icone TEXT, descricao_livre INTEGER DEFAULT 0, ordem INTEGER DEFAULT 0, ativo INTEGER DEFAULT 1)")
+            conn_leg.execute("CREATE TABLE cartoes (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT NOT NULL, tipo TEXT DEFAULT 'credito', cor TEXT, ativo INTEGER DEFAULT 1)")
+            conn_leg.execute("CREATE TABLE lancamentos (id INTEGER PRIMARY KEY AUTOINCREMENT, mes_ref TEXT NOT NULL, data_compra TEXT, categoria_id INTEGER NOT NULL, cartao_id INTEGER NOT NULL, valor REAL NOT NULL, descricao TEXT, parcelado INTEGER DEFAULT 0, parcela_atual INTEGER DEFAULT 1, total_parcelas INTEGER DEFAULT 1, grupo_parcela_id TEXT, revisar INTEGER DEFAULT 0, revisar_motivo TEXT, criado_em TEXT)")
+            conn_leg.commit()
+            conn_leg.close()
+            server.DB_PATH = legacy_db
+            server.init_db()
+            server.seed_initial_data()
+            conn_chk = sqlite3.connect(legacy_db)
+            cols_leg = {r[1] for r in conn_chk.execute("PRAGMA table_info(lancamentos)").fetchall()}
+            assert 'compra_mercado_id' in cols_leg
+            assert conn_chk.execute("SELECT COUNT(*) FROM mercados").fetchone()[0] == 9
+            conn_chk.close()
+        finally:
+            server.DB_PATH = old_db_path
+            if os.path.exists(legacy_db):
+                os.remove(legacy_db)
+
+        print("✓ Teste 41: Backup/Restore das tabelas Mercado, exclusão sem órfãos e migração segura validados.")
+
         print("\n======================================================================")
-        print("TODOS OS 37 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
+        print("TODOS OS 41 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
         print("  → 18 testes básicos e de segurança")
         print("  → 8 testes restaurados (Fatura PDF, PDF/XLSX do mês, Lembretes, Backup, PBKDF2)")
-        print("  → 11 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail)")
+        print("  → 15 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1)")
         print("======================================================================")
 
     finally:
