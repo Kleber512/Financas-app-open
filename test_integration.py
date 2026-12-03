@@ -1317,11 +1317,69 @@ def run_tests():
 
         print("✓ Teste 43: Ciclo completo Backup -> Exclusão -> Restauração com totais idênticos e docs validados.")
 
+        # 44. Seed idempotente por marcas em config (não recria itens apagados nem polui banco legado)
+        seed_db = os.path.join(tempfile.gettempdir(), 'test_seed_flags.db')
+        if os.path.exists(seed_db):
+            os.remove(seed_db)
+        old_db_path_s = server.DB_PATH
+        try:
+            # Caso A: banco novo -> cria padrões + marcas; apagar tudo e reiniciar 2x mantém vazio
+            server.DB_PATH = seed_db
+            server.init_db()
+            server.seed_initial_data()
+            conn_s = sqlite3.connect(seed_db)
+            assert conn_s.execute("SELECT COUNT(*) FROM categorias").fetchone()[0] == 7
+            assert conn_s.execute("SELECT COUNT(*) FROM mercados").fetchone()[0] == 9
+            assert conn_s.execute("SELECT COUNT(*) FROM categorias_item").fetchone()[0] == 11
+            flags = {r[0]: r[1] for r in conn_s.execute("SELECT key, value FROM config WHERE key LIKE 'seed_%'").fetchall()}
+            assert flags == {'seed_categorias_v1': '1', 'seed_mercados_v1': '1', 'seed_categorias_item_v1': '1'}
+
+            # Usuário apaga todos os mercados e categorias de item e deixa só 1 categoria
+            conn_s.execute("DELETE FROM mercados")
+            conn_s.execute("DELETE FROM categorias_item")
+            conn_s.execute("DELETE FROM categorias WHERE id > 1")
+            conn_s.commit()
+            conn_s.close()
+
+            # Reiniciar 2 vezes -> não deve recriar os padrões apagados
+            for _ in range(2):
+                server.init_db()
+                server.seed_initial_data()
+            conn_s = sqlite3.connect(seed_db)
+            assert conn_s.execute("SELECT COUNT(*) FROM categorias").fetchone()[0] == 1
+            assert conn_s.execute("SELECT COUNT(*) FROM mercados").fetchone()[0] == 0
+            assert conn_s.execute("SELECT COUNT(*) FROM categorias_item").fetchone()[0] == 0
+            conn_s.close()
+
+            # Caso B: banco legado com categorias próprias (sem marcas seed_*_v1)
+            os.remove(seed_db)
+            conn_l = sqlite3.connect(seed_db)
+            conn_l.execute("CREATE TABLE categorias (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT UNIQUE, cor TEXT, icone TEXT, descricao_livre INTEGER DEFAULT 0, ordem INTEGER DEFAULT 0, ativo INTEGER DEFAULT 1)")
+            conn_l.execute("INSERT INTO categorias (nome, cor, icone, descricao_livre, ordem, ativo) VALUES ('Minha Custom', '#111111', 'tag', 0, 1, 1)")
+            conn_l.commit()
+            conn_l.close()
+
+            server.init_db()
+            server.seed_initial_data()
+            conn_l = sqlite3.connect(seed_db)
+            cats_l = [r[0] for r in conn_l.execute("SELECT nome FROM categorias").fetchall()]
+            assert cats_l == ['Minha Custom'], f"Banco legado não deveria ganhar as 7 padrão: {cats_l}"
+            assert conn_l.execute("SELECT COUNT(*) FROM mercados").fetchone()[0] == 9
+            assert conn_l.execute("SELECT COUNT(*) FROM categorias_item").fetchone()[0] == 11
+            assert conn_l.execute("SELECT value FROM config WHERE key = 'seed_categorias_v1'").fetchone()[0] == '1'
+            conn_l.close()
+        finally:
+            server.DB_PATH = old_db_path_s
+            if os.path.exists(seed_db):
+                os.remove(seed_db)
+
+        print("✓ Teste 44: Seed idempotente (marcas em config, reinício sem recriar apagados e banco legado) validado.")
+
         print("\n======================================================================")
-        print("TODOS OS 43 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
+        print("TODOS OS 44 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
         print("  → 18 testes básicos e de segurança")
         print("  → 8 testes restaurados (Fatura PDF, PDF/XLSX do mês, Lembretes, Backup, PBKDF2)")
-        print("  → 17 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1, Exclusão/Grupo, Backup/Restore)")
+        print("  → 18 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1, Exclusão/Grupo, Backup/Restore, Seed Idempotente)")
         print("======================================================================")
 
     finally:

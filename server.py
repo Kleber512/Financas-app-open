@@ -621,66 +621,84 @@ def create_lancamento_record(c, body: dict) -> tuple[int, dict]:
     }
 
 def seed_initial_data():
-    """Insere dados iniciais padrão (categorias, mercados e categorias de item) se ainda não existirem."""
+    """Insere dados iniciais padrão apenas UMA vez por conjunto, controlado por marcas na tabela config."""
     conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT COUNT(*) FROM categorias")
-    if c.fetchone()[0] == 0:
-        categorias_padrao = [
-            ('Mercado',      '#059669', 'shopping-cart', 0, 1),
-            ('Transporte',   '#2563eb', 'car',            0, 2),
-            ('Alimentação',  '#ea580c', 'utensils',       0, 3),
-            ('Saúde',        '#dc2626', 'plus-circle',    0, 4),
-            ('Lazer',        '#7c3aed', 'gamepad',        0, 5),
-            ('Contas',       '#0891b2', 'file-text',      0, 6),
-            ('Outros',       '#6b7280', 'tag',            1, 7),
-        ]
-        for nome, cor, icone, desc_livre, ordem in categorias_padrao:
-            c.execute(
-                "INSERT OR IGNORE INTO categorias (nome, cor, icone, descricao_livre, ordem, ativo) VALUES (?, ?, ?, ?, ?, 1)",
-                (nome, cor, icone, desc_livre, ordem)
-            )
 
-    c.execute("SELECT COUNT(*) FROM mercados")
-    if c.fetchone()[0] == 0:
-        now_str = datetime.now().isoformat()
-        mercados_padrao = [
-            'Guanabara',
-            'Dom Atacadista',
-            'Assaí',
-            'Pão de Açúcar',
-            "Sam's Club",
-            'Prezunic',
-            'Rede Economia',
-            'Princesa',
-            'Atacadão',
-        ]
-        for idx, nome in enumerate(mercados_padrao, start=1):
-            c.execute(
-                "INSERT OR IGNORE INTO mercados (nome, ativo, ordem, criado_em) VALUES (?, 1, ?, ?)",
-                (nome, idx, now_str)
-            )
+    def _has_seed_flag(key: str) -> bool:
+        c.execute("SELECT value FROM config WHERE key = ?", (key,))
+        row = c.fetchone()
+        return bool(row and row['value'] == '1')
 
-    c.execute("SELECT COUNT(*) FROM categorias_item")
-    if c.fetchone()[0] == 0:
-        cats_item_padrao = [
-            'Hortifruti',
-            'Carnes e peixes',
-            'Laticínios e frios',
-            'Padaria',
-            'Mercearia',
-            'Bebidas',
-            'Limpeza',
-            'Higiene e beleza',
-            'Congelados',
-            'Pet',
-            'Outros',
-        ]
-        for idx, nome in enumerate(cats_item_padrao, start=1):
-            c.execute(
-                "INSERT OR IGNORE INTO categorias_item (nome, ordem) VALUES (?, ?)",
-                (nome, idx)
-            )
+    def _set_seed_flag(key: str):
+        c.execute("INSERT OR REPLACE INTO config (key, value) VALUES (?, '1')", (key,))
+
+    # 1. Categorias de gasto padrão
+    if not _has_seed_flag('seed_categorias_v1'):
+        c.execute("SELECT COUNT(*) FROM categorias")
+        if c.fetchone()[0] == 0:
+            categorias_padrao = [
+                ('Mercado',      '#059669', 'shopping-cart', 0, 1),
+                ('Transporte',   '#2563eb', 'car',            0, 2),
+                ('Alimentação',  '#ea580c', 'utensils',       0, 3),
+                ('Saúde',        '#dc2626', 'plus-circle',    0, 4),
+                ('Lazer',        '#7c3aed', 'gamepad',        0, 5),
+                ('Contas',       '#0891b2', 'file-text',      0, 6),
+                ('Outros',       '#6b7280', 'tag',            1, 7),
+            ]
+            for nome, cor, icone, desc_livre, ordem in categorias_padrao:
+                c.execute(
+                    "INSERT OR IGNORE INTO categorias (nome, cor, icone, descricao_livre, ordem, ativo) VALUES (?, ?, ?, ?, ?, 1)",
+                    (nome, cor, icone, desc_livre, ordem)
+                )
+        _set_seed_flag('seed_categorias_v1')
+
+    # 2. Mercados padrão
+    if not _has_seed_flag('seed_mercados_v1'):
+        c.execute("SELECT COUNT(*) FROM mercados")
+        if c.fetchone()[0] == 0:
+            now_str = datetime.now().isoformat()
+            mercados_padrao = [
+                'Guanabara',
+                'Dom Atacadista',
+                'Assaí',
+                'Pão de Açúcar',
+                "Sam's Club",
+                'Prezunic',
+                'Rede Economia',
+                'Princesa',
+                'Atacadão',
+            ]
+            for idx, nome in enumerate(mercados_padrao, start=1):
+                c.execute(
+                    "INSERT OR IGNORE INTO mercados (nome, ativo, ordem, criado_em) VALUES (?, 1, ?, ?)",
+                    (nome, idx, now_str)
+                )
+        _set_seed_flag('seed_mercados_v1')
+
+    # 3. Categorias de item padrão
+    if not _has_seed_flag('seed_categorias_item_v1'):
+        c.execute("SELECT COUNT(*) FROM categorias_item")
+        if c.fetchone()[0] == 0:
+            cats_item_padrao = [
+                'Hortifruti',
+                'Carnes e peixes',
+                'Laticínios e frios',
+                'Padaria',
+                'Mercearia',
+                'Bebidas',
+                'Limpeza',
+                'Higiene e beleza',
+                'Congelados',
+                'Pet',
+                'Outros',
+            ]
+            for idx, nome in enumerate(cats_item_padrao, start=1):
+                c.execute(
+                    "INSERT OR IGNORE INTO categorias_item (nome, ordem) VALUES (?, ?)",
+                    (nome, idx)
+                )
+        _set_seed_flag('seed_categorias_item_v1')
 
     conn.commit()
     conn.close()
@@ -2817,6 +2835,8 @@ class AppRequestHandler(BaseHTTPRequestHandler):
                             sql = f"INSERT INTO {table} ({col_names}) VALUES ({placeholders})"
                             for r in rows:
                                 c.execute(sql, [r[k] for k in cols])
+                for seed_flag in ('seed_categorias_v1', 'seed_mercados_v1', 'seed_categorias_item_v1'):
+                    c.execute("INSERT OR IGNORE INTO config (key, value) VALUES (?, '1')", (seed_flag,))
                 conn.commit()
                 conn.execute("PRAGMA foreign_keys = ON")
                 conn.close()
