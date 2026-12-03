@@ -1011,6 +1011,21 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             """, (m_ref,))
             lancamentos = [dict(r) for r in c.fetchall()]
 
+            # Contagem de parcelas restantes por grupo_parcela_id
+            grupo_counts = {}
+            grupo_ids = list({l['grupo_parcela_id'] for l in lancamentos if l.get('grupo_parcela_id')})
+            if grupo_ids:
+                placeholders = ','.join(['?'] * len(grupo_ids))
+                c.execute(
+                    f"SELECT grupo_parcela_id, COUNT(*) as cnt FROM lancamentos WHERE grupo_parcela_id IN ({placeholders}) GROUP BY grupo_parcela_id",
+                    grupo_ids,
+                )
+                for r in c.fetchall():
+                    grupo_counts[r['grupo_parcela_id']] = r['cnt']
+            for l in lancamentos:
+                gid = l.get('grupo_parcela_id')
+                l['grupo_parcelas_count'] = grupo_counts.get(gid, 1) if gid else 1
+
             # Group lancamentos by category
             por_categoria = {}
             for cat in categorias:
@@ -2267,13 +2282,36 @@ class AppRequestHandler(BaseHTTPRequestHandler):
         conn = get_db()
         c = conn.cursor()
 
-        # Excluir Lançamento
+        # Excluir Lançamento (individual ou todas as parcelas do mesmo grupo)
         if path.startswith('/api/lancamentos/'):
-            lid = int(path.split('/api/lancamentos/')[1])
-            c.execute("DELETE FROM lancamentos WHERE id = ?", (lid,))
+            try:
+                lid = int(path.split('/api/lancamentos/')[1].rstrip('/'))
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID de lançamento inválido.'}, 400)
+
+            qs = urllib.parse.parse_qs(parsed.query)
+            escopo = qs.get('escopo', ['single'])[0]
+            apagar_grupo = (escopo == 'grupo') or (qs.get('grupo', ['0'])[0] == '1')
+
+            c.execute("SELECT id, grupo_parcela_id FROM lancamentos WHERE id = ?", (lid,))
+            row = c.fetchone()
+            if not row:
+                conn.close()
+                return self.send_json({'error': 'Lançamento não encontrado.'}, 404)
+
+            if apagar_grupo and row['grupo_parcela_id']:
+                c.execute("DELETE FROM lancamentos WHERE grupo_parcela_id = ?", (row['grupo_parcela_id'],))
+                deleted_count = c.rowcount
+                msg = f'{deleted_count} parcela(s) do grupo excluída(s)!'
+            else:
+                c.execute("DELETE FROM lancamentos WHERE id = ?", (lid,))
+                deleted_count = c.rowcount
+                msg = 'Lançamento excluído!'
+
             conn.commit()
             conn.close()
-            return self.send_json({'success': True, 'message': 'Lançamento excluído!'})
+            return self.send_json({'success': True, 'deleted_count': deleted_count, 'message': msg})
 
         # Excluir Renda Extra
         elif path.startswith('/api/rendas/'):

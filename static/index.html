@@ -380,6 +380,14 @@
         </div>
 
         <div class="chart-card-title" style="font-size: 13px; margin-top: 14px;">📦 Cópia de Segurança do Sistema (Backup)</div>
+        <div class="warning-callout" style="margin: 10px 0 14px 0; text-align: left; font-size: 13px; line-height: 1.5;">
+          ⚠️ <strong>Salve seu backup antes de atualizar ou desinstalar!</strong><br>
+          Antes de atualizar o sistema ou o app Android, baixe o <strong>Backup (JSON)</strong> e o <strong>Banco (.db)</strong> e guarde fora do aparelho (nuvem privada ou pen drive). <strong>No Android (APK), desinstalar o app apaga todos os dados!</strong>
+          <div style="margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+            <button class="btn btn-primary btn-sm" onclick="App.downloadBackup()">💾 Baixar backup agora</button>
+            <span style="font-size: 12px; color: var(--text-secondary);">Guia completo em <code>docs/BACKUP-E-RESTAURACAO.md</code></span>
+          </div>
+        </div>
         <div style="display: flex; flex-wrap: wrap; gap: 10px;">
           <button class="btn btn-outline btn-sm" onclick="App.downloadBackup()">💾 Baixar Backup (JSON)</button>
           <button class="btn btn-outline btn-sm" onclick="App.downloadDatabase()">🗄️ Baixar Banco (.db)</button>
@@ -712,6 +720,28 @@
           <button type="submit" class="btn btn-primary">Salvar Lançamento</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- 2b. Modal Confirmar Exclusão de Lançamento -->
+  <div class="modal-overlay" id="modal-confirm-delete-lancamento">
+    <div class="modal-content" style="max-width: 460px;">
+      <div class="modal-header">
+        <h3 style="color: var(--danger);">🗑️ Apagar Lançamento</h3>
+        <button class="modal-close" onclick="App.closeDeleteLancamentoModal()">&times;</button>
+      </div>
+      <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 12px;">
+        Tem certeza que deseja apagar este lançamento? Esta ação não pode ser desfeita.
+      </p>
+      <div id="delete-lanc-summary" class="surface-box-muted" style="margin-bottom: 14px; font-size: 13px; line-height: 1.6;"></div>
+      <div id="delete-lanc-parcela-info" class="warning-callout" style="display: none; margin-bottom: 14px; font-size: 12px; text-align: left;"></div>
+      <div id="delete-lanc-error" style="display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(239, 68, 68, 0.12); border: 1px solid var(--danger); color: var(--danger); font-size: 13px;"></div>
+      <div id="delete-lanc-actions" style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+        <button type="button" class="btn btn-secondary" onclick="App.closeDeleteLancamentoModal()">Cancelar</button>
+        <button type="button" id="btn-delete-lanc-single" class="btn btn-outline" style="color: var(--danger); border-color: var(--danger); display: none;" onclick="App.confirmDeleteLancamento('single')">Apagar só esta parcela</button>
+        <button type="button" id="btn-delete-lanc-grupo" class="btn btn-primary" style="background: var(--danger); border-color: var(--danger); display: none;" onclick="App.confirmDeleteLancamento('grupo')">Apagar todas do grupo</button>
+        <button type="button" id="btn-delete-lanc-confirm" class="btn btn-primary" style="background: var(--danger); border-color: var(--danger);" onclick="App.confirmDeleteLancamento('single')">🗑️ Apagar lançamento</button>
+      </div>
     </div>
   </div>
 

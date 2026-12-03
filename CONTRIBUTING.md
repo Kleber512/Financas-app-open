@@ -24,3 +24,7 @@ Contribuições são muito bem-vindas! Este projeto é open source sob a licenç
 2. Implemente suas alterações com testes automatizados cobrindo o novo comportamento.
 3. Verifique se `test_integration.py` passa 100%.
 4. Abra um Pull Request explicando o problema resolvido e o que foi testado.
+
+## Documentação Útil
+
+- [Guia de Backup e Restauração](docs/BACKUP-E-RESTAURACAO.md) — recomendado antes de atualizar ou testar em ambiente real.
