@@ -8,9 +8,23 @@ import time
 import tempfile
 import sqlite3
 import io
+import subprocess
+import shutil
 from datetime import date
 
 # Isolar testes do .env local e de proxies HTTP do sistema
+_PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ENV_FILE = os.path.join(_PROJECT_DIR, '.env')
+_PROJECT_ENV_EXISTS_BEFORE = os.path.exists(_PROJECT_ENV_FILE)
+_PROJECT_ENV_BYTES_BEFORE = None
+if _PROJECT_ENV_EXISTS_BEFORE:
+    with open(_PROJECT_ENV_FILE, 'rb') as _f:
+        _PROJECT_ENV_BYTES_BEFORE = _f.read()
+
+TEST_ENV_FILE = os.path.join(tempfile.gettempdir(), f'test_financas_{os.getpid()}.env')
+if os.path.exists(TEST_ENV_FILE):
+    os.remove(TEST_ENV_FILE)
+os.environ['ENV_FILE'] = TEST_ENV_FILE
 os.environ['ADMIN_EMAIL'] = ''
 os.environ['APP_SECRET'] = ''
 os.environ['no_proxy'] = '127.0.0.1,localhost'
@@ -1419,11 +1433,272 @@ def run_tests():
 
         print("✓ Teste 45: Duplo-finalizar rejeitado, UI mobile-first, conferência, XSS, SW v4 e faxina validados.")
 
+        # 46. PRÉ-REQUISITO (a) e (b): --demo/DEMO_MODE ignora .env e variáveis sensíveis; testes nunca criam/alteram .env no projeto
+        assert server.get_env_file_path() == TEST_ENV_FILE, f"ENV_FILE dos testes deve ser temporário, obtido: {server.get_env_file_path()}"
+        if not _PROJECT_ENV_EXISTS_BEFORE:
+            assert not os.path.exists(_PROJECT_ENV_FILE), "Os testes NÃO podem criar .env na pasta do projeto!"
+        else:
+            with open(_PROJECT_ENV_FILE, 'rb') as _f:
+                assert _f.read() == _PROJECT_ENV_BYTES_BEFORE, "Os testes NÃO podem alterar .env na pasta do projeto!"
+
+        demo_env_file = os.path.join(tempfile.gettempdir(), f'test_demo_ignored_{os.getpid()}.env')
+        with open(demo_env_file, 'w', encoding='utf-8') as f:
+            f.write(
+                "ADMIN_EMAIL=leak@example.com\n"
+                "APP_SECRET=segredo_vazado_123\n"
+                "EMAIL_PROVIDER=resend\n"
+                "RESEND_API_KEY=re_leak_key\n"
+                "SMTP_HOST=smtp.leak.local\n"
+                "SMTP_PORT=2525\n"
+                "SMTP_USER=leak_user\n"
+                "SMTP_PASS=leak_pass\n"
+                "SMTP_SSL=1\n"
+            )
+        demo_port = 8091
+        demo_env = os.environ.copy()
+        demo_env.update({
+            'PORT': str(demo_port),
+            'HOST': '127.0.0.1',
+            'ENV_FILE': demo_env_file,
+            'ADMIN_EMAIL': 'leak_env@example.com',
+            'APP_SECRET': 'segredo_env_456',
+            'EMAIL_PROVIDER': 'resend',
+            'RESEND_API_KEY': 're_env_leak',
+            'SMTP_HOST': 'smtp.envleak.local',
+            'SMTP_PORT': '2526',
+            'SMTP_USER': 'env_leak_user',
+            'SMTP_PASS': 'env_leak_pass',
+            'SMTP_SSL': '1',
+        })
+        demo_proc = subprocess.Popen(
+            [sys.executable, os.path.join(repo_dir, 'server.py'), '--demo'],
+            env=demo_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            demo_base = f"http://127.0.0.1:{demo_port}"
+            demo_ready = False
+            for _ in range(40):
+                try:
+                    with urllib.request.urlopen(f"{demo_base}/api/setup/status", timeout=1) as r:
+                        if r.status == 200:
+                            demo_ready = True
+                            break
+                except Exception:
+                    time.sleep(0.15)
+            assert demo_ready, "Servidor --demo não subiu ou exigiu APP_SECRET indevidamente!"
+
+            # Login com credenciais demo (sem secret)
+            d_login_req = urllib.request.Request(
+                f"{demo_base}/api/auth/login",
+                data=json.dumps({'email': 'demo@financas-aberto.local', 'password': 'DemoAberto2026!'}).encode('utf-8'),
+                headers={'Content-Type': 'application/json'},
+                method='POST'
+            )
+            with urllib.request.urlopen(d_login_req) as r:
+                d_token = json.loads(r.read().decode('utf-8')).get('token')
+            assert d_token, "Login demo falhou"
+
+            d_cfg_req = urllib.request.Request(
+                f"{demo_base}/api/auth/me",
+                headers={'Authorization': f'Bearer {d_token}'}
+            )
+            with urllib.request.urlopen(d_cfg_req) as r:
+                d_cfg = json.loads(r.read().decode('utf-8'))
+            assert d_cfg.get('email') == 'demo@financas-aberto.local', f"DEMO vazou admin_email: {d_cfg}"
+            assert d_cfg.get('email_provider', 'smtp') != 'resend', f"DEMO vazou email_provider: {d_cfg}"
+            assert d_cfg.get('smtp_host', '') == '', f"DEMO vazou smtp_host: {d_cfg}"
+            assert d_cfg.get('smtp_user', '') == '', f"DEMO vazou smtp_user: {d_cfg}"
+            assert d_cfg.get('has_smtp_pass') is False, f"DEMO vazou smtp_pass: {d_cfg}"
+            assert d_cfg.get('has_resend_key') is False, f"DEMO vazou resend_api_key: {d_cfg}"
+        finally:
+            demo_proc.terminate()
+            try:
+                demo_proc.wait(timeout=5)
+            except Exception:
+                demo_proc.kill()
+            if os.path.exists(demo_env_file):
+                os.remove(demo_env_file)
+        print("✓ Teste 46: --demo/DEMO_MODE ignora .env e variáveis sensíveis; testes isolam .env em /tmp.")
+
+        # 47. FASE 3 (APK): Persistência do servidor embutido após reinício (setup, sessão e rascunho), static/, SW v4, Back, teclado e docs
+        android_files_dir = tempfile.mkdtemp(prefix='test_android_files_')
+        try:
+            sys.path.insert(0, os.path.join(repo_dir, 'android', 'app', 'src', 'main', 'python'))
+            import android_entry
+
+            assert android_entry.is_setup_complete(android_files_dir) is False, "Banco novo não deve ter setup concluído"
+
+            emb_port_1 = 8092
+            emb_secret_1 = "sec_emb_1"
+            emb_code_1 = "ABCD1234EF567890"
+            emb_script = (
+                "import sys; sys.path.insert(0, sys.argv[1]); "
+                "import android_entry; "
+                "android_entry.start(sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5])"
+            )
+            emb_env = os.environ.copy()
+            emb_env['ENV_FILE'] = TEST_ENV_FILE
+            emb_py_dir = os.path.join(repo_dir, 'android', 'app', 'src', 'main', 'python')
+            # Garantir que android_entry encontra server.py no PYTHONPATH durante o teste
+            emb_env['PYTHONPATH'] = repo_dir + os.pathsep + emb_py_dir
+
+            p1 = subprocess.Popen(
+                [sys.executable, '-c', emb_script, emb_py_dir, android_files_dir, str(emb_port_1), emb_secret_1, emb_code_1],
+                env=emb_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            )
+            emb_token = None
+            emb_compra_id = None
+            try:
+                emb_base_1 = f"http://127.0.0.1:{emb_port_1}"
+                for _ in range(40):
+                    try:
+                        req = urllib.request.Request(f"{emb_base_1}/api/setup/status", headers={'X-App-Secret': emb_secret_1})
+                        with urllib.request.urlopen(req, timeout=1) as r:
+                            if r.status == 200:
+                                break
+                    except Exception:
+                        time.sleep(0.15)
+
+                # Concluir setup inicial
+                s_req = urllib.request.Request(
+                    f"{emb_base_1}/api/setup/init",
+                    data=json.dumps({'setup_code': emb_code_1, 'email': TEST_EMAIL, 'password': TEST_PASSWORD}).encode('utf-8'),
+                    headers={'Content-Type': 'application/json', 'X-App-Secret': emb_secret_1},
+                    method='POST'
+                )
+                with urllib.request.urlopen(s_req) as r:
+                    assert json.loads(r.read().decode('utf-8')).get('ok')
+
+                # Login
+                l_req = urllib.request.Request(
+                    f"{emb_base_1}/api/auth/login",
+                    data=json.dumps({'email': TEST_EMAIL, 'password': TEST_PASSWORD}).encode('utf-8'),
+                    headers={'Content-Type': 'application/json', 'X-App-Secret': emb_secret_1},
+                    method='POST'
+                )
+                with urllib.request.urlopen(l_req) as r:
+                    emb_token = json.loads(r.read().decode('utf-8')).get('token')
+                assert emb_token
+
+                # Criar rascunho de mercado e adicionar item
+                m_req = urllib.request.Request(
+                    f"{emb_base_1}/api/mercado/mercados",
+                    headers={'Authorization': f'Bearer {emb_token}', 'X-App-Secret': emb_secret_1}
+                )
+                with urllib.request.urlopen(m_req) as r:
+                    m_id = json.loads(r.read().decode('utf-8'))[0]['id']
+
+                c_req = urllib.request.Request(
+                    f"{emb_base_1}/api/mercado/compras",
+                    data=json.dumps({'mercado_id': m_id, 'data_compra': date.today().isoformat()}).encode('utf-8'),
+                    headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {emb_token}', 'X-App-Secret': emb_secret_1},
+                    method='POST'
+                )
+                with urllib.request.urlopen(c_req) as r:
+                    emb_compra_id = json.loads(r.read().decode('utf-8'))['id']
+
+                i_req = urllib.request.Request(
+                    f"{emb_base_1}/api/mercado/compras/{emb_compra_id}/itens",
+                    data=json.dumps({'nome': 'Feijão Preto', 'medida': 1, 'unidade': 'kg', 'quantidade': 2, 'preco_unitario': 8.5}).encode('utf-8'),
+                    headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {emb_token}', 'X-App-Secret': emb_secret_1},
+                    method='POST'
+                )
+                with urllib.request.urlopen(i_req) as r:
+                    assert r.status in (200, 201)
+            finally:
+                p1.terminate()
+                try:
+                    p1.wait(timeout=5)
+                except Exception:
+                    p1.kill()
+
+            # Simular morte do processo e reinício com o mesmo filesDir e novo APP_SECRET
+            assert android_entry.is_setup_complete(android_files_dir) is True, "Após setup, reinício não pode pedir código inicial novamente"
+            emb_port_2 = 8093
+            emb_secret_2 = "sec_emb_2"
+            p2 = subprocess.Popen(
+                [sys.executable, '-c', emb_script, emb_py_dir, android_files_dir, str(emb_port_2), emb_secret_2, "NEWCODE99"],
+                env=emb_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            )
+            try:
+                emb_base_2 = f"http://127.0.0.1:{emb_port_2}"
+                for _ in range(40):
+                    try:
+                        req = urllib.request.Request(f"{emb_base_2}/api/setup/status", headers={'X-App-Secret': emb_secret_2})
+                        with urllib.request.urlopen(req, timeout=1) as r:
+                            if r.status == 200:
+                                assert json.loads(r.read().decode('utf-8')).get('setup_complete') is True
+                                break
+                    except Exception:
+                        time.sleep(0.15)
+
+                # Sessão anterior continua válida
+                me_req = urllib.request.Request(
+                    f"{emb_base_2}/api/auth/me",
+                    headers={'Authorization': f'Bearer {emb_token}', 'X-App-Secret': emb_secret_2}
+                )
+                with urllib.request.urlopen(me_req) as r:
+                    assert r.status == 200, "Sessão válida foi perdida após reinício do servidor embutido!"
+
+                # Rascunho e itens sobreviveram
+                rasc_req = urllib.request.Request(
+                    f"{emb_base_2}/api/mercado/compras?status=rascunho",
+                    headers={'Authorization': f'Bearer {emb_token}', 'X-App-Secret': emb_secret_2}
+                )
+                with urllib.request.urlopen(rasc_req) as r:
+                    rascs = json.loads(r.read().decode('utf-8'))
+                assert any(c['id'] == emb_compra_id and c['itens_count'] == 1 and abs(c['total'] - 17.0) < 0.01 for c in rascs), \
+                    f"Rascunho não sobreviveu ao reinício: {rascs}"
+            finally:
+                p2.terminate()
+                try:
+                    p2.wait(timeout=5)
+                except Exception:
+                    p2.kill()
+        finally:
+            shutil.rmtree(android_files_dir, ignore_errors=True)
+
+        # Verificar configurações do APK, SW v4, Back, teclado e docs
+        with open(os.path.join(repo_dir, 'android', 'app', 'build.gradle.kts'), 'r', encoding='utf-8') as f:
+            gradle_txt = f.read()
+        assert 'include("server.py", "reports.py", "static/**")' in gradle_txt
+        assert 'versionCode = 5' in gradle_txt and 'versionName = "1.0.4"' in gradle_txt
+
+        with open(os.path.join(repo_dir, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'r', encoding='utf-8') as f:
+            manifest_txt = f.read()
+        assert 'android:windowSoftInputMode="adjustResize"' in manifest_txt
+
+        with open(os.path.join(repo_dir, 'android', 'app', 'src', 'main', 'java', 'com', 'financas', 'aberto', 'MainActivity.kt'), 'r', encoding='utf-8') as f:
+            kt_txt = f.read()
+        for expected in ('allocateLocalPort', 'CookieManager.getInstance().flush()', 'onShowFileChooser', '__handleAndroidBack', 'saveToPublicDownloads'):
+            assert expected in kt_txt, f"MainActivity.kt sem '{expected}'"
+
+        with open(os.path.join(repo_dir, 'static', 'service-worker.js'), 'r', encoding='utf-8') as f:
+            sw_txt = f.read()
+        assert 'openkofre-v4' in sw_txt and '/js/mercado.js' in sw_txt and '/js/themes.js' in sw_txt and 'ignoreSearch' in sw_txt
+
+        with open(os.path.join(repo_dir, 'static', 'js', 'app.js'), 'r', encoding='utf-8') as f:
+            app_js_txt = f.read()
+        assert 'window.__handleAndroidBack' in app_js_txt and 'triggerBlobDownload' in app_js_txt
+
+        with open(os.path.join(repo_dir, 'docs', 'BACKUP-E-RESTAURACAO.md'), 'r', encoding='utf-8') as f:
+            bkp_doc_txt = f.read()
+        assert 'Mercado' in bkp_doc_txt and 'Downloads' in bkp_doc_txt and 'APK' in bkp_doc_txt
+
+        with open(os.path.join(repo_dir, 'README.md'), 'r', encoding='utf-8') as f:
+            readme_txt = f.read()
+        assert 'Aba Mercado' in readme_txt and 'APK' in readme_txt
+
+        print("✓ Teste 47: APK Fase 3 (reinício embarcado, sessão/setup/rascunho, static/SW v4, Back, adjustResize, backup/restore e docs) validado.")
+
         print("\n======================================================================")
-        print("TODOS OS 45 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
+        print("TODOS OS 47 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
         print("  → 18 testes básicos e de segurança")
         print("  → 8 testes restaurados (Fatura PDF, PDF/XLSX do mês, Lembretes, Backup, PBKDF2)")
-        print("  → 19 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1 e 2, Exclusão/Grupo, Backup/Restore, Seed Idempotente)")
+        print("  → 21 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1-3, Exclusão/Grupo, Backup/Restore, Seed Idempotente, Isolamento .env)")
         print("======================================================================")
 
     finally:
@@ -1431,6 +1706,11 @@ def run_tests():
         if os.path.exists(test_db):
             try:
                 os.remove(test_db)
+            except Exception:
+                pass
+        if os.path.exists(TEST_ENV_FILE):
+            try:
+                os.remove(TEST_ENV_FILE)
             except Exception:
                 pass
 

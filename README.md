@@ -39,6 +39,18 @@ Todas as imagens abaixo foram geradas a partir do **modo demonstração (`--demo
    - Acompanhamento de dívidas e reserva financeira.
 7. **📄 Relatórios & Backups:**
    - Fatura em PDF, relatório completo do mês em PDF, planilha XLSX com fórmulas e backup diário automático em `backups/` (rotação de 14 dias).
+8. **🛒 Aba Mercado (Compras, Rascunhos & Comparação de Preços):**
+   - Registro de itens no carrinho com teclado numérico (`inputmode="decimal"`), cálculo exato em centavos, normalização de preço (`R$/kg`, `R$/L`), comparação entre mercados, listas reutilizáveis e pagamento dividido.
+   - Rascunhos são salvos continuamente no banco local e sobrevivem a fechamento ou reinício do app.
+
+---
+
+## 📱 Aplicativo Android (APK)
+
+O projeto inclui um aplicativo Android empacotado com servidor Python embarcado (`127.0.0.1` + WebView offline), mantendo todos os dados localmente no aparelho.
+
+> **⚠️ AVISO IMPORTANTE ANTES DE ATUALIZAR O APK:**
+> **Sempre exporte o backup (`.json` e `.db`) em Ajustes antes de atualizar ou desinstalar o APK** (os arquivos são salvos na pasta **Downloads** do celular com aviso na tela). Para atualizar sem perder dados, instale o novo APK **por cima** do atual, sem desinstalar antes. Veja o guia completo em [docs/BACKUP-E-RESTAURACAO.md](docs/BACKUP-E-RESTAURACAO.md).
 
 ---
 

@@ -34,6 +34,7 @@ O sistema oferece **dois tipos de cópia de segurança**:
 2. Role até a seção **📦 Cópia de Segurança do Sistema (Backup)**.
 3. Clique em **💾 Baixar backup agora** (ou **💾 Baixar Backup (JSON)**) para salvar o arquivo `.json`.
 4. Clique também em **🗄️ Baixar Banco (.db)** para salvar uma cópia completa do banco de dados.
+   > 📱 **No Android (APK):** ambos os arquivos (`.json` e `.db`) são salvos na pasta **Downloads** do aparelho e um aviso confirma o local do arquivo salvo.
 5. **Onde guardar:** não deixe os arquivos apenas na pasta de Downloads do computador ou do celular.
    - Copie para um **pen drive**, **HD externo** ou uma **pasta privada na nuvem** (Google Drive, Nextcloud, Proton Drive, etc.).
    - **Dica de ouro:** mantenha **mais de uma cópia** (por exemplo, uma na nuvem privada e outra no pen drive).
@@ -64,7 +65,7 @@ Ideal para restaurar na mesma instalação ou após uma atualização simples:
 
 1. Abra o aplicativo e faça login.
 2. Vá em **Ajustes > 📦 Cópia de Segurança do Sistema (Backup)**.
-3. Clique em **📥 Restaurar Backup** e selecione o arquivo `.json` que você salvou.
+3. Clique em **📥 Restaurar Backup** e selecione o arquivo `.json` que você salvou (no Android, o seletor de arquivos do sistema será aberto para escolher o `.json`).
 4. Confirme a substituição dos dados.
 5. Aguarde a mensagem de sucesso e recarregue a página se necessário.
 
@@ -94,6 +95,7 @@ Antes de considerar tudo concluído, confira rapidamente:
 - [ ] Os **totais de gastos, renda e saldo** de pelo menos dois meses conferem com o esperado?
 - [ ] As **contas fixas** e **parcelamentos** dos próximos meses estão lá?
 - [ ] As **formas de pagamento / cartões** e **categorias** estão corretas?
+- [ ] Na aba **Mercado**, os rascunhos em andamento, compras finalizadas, catálogo de produtos e mercados estão preservados?
 
 ---
 

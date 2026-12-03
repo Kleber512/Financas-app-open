@@ -17,6 +17,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -26,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
@@ -34,6 +36,7 @@ import com.chaquo.python.android.AndroidPlatform
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URL
 import java.security.SecureRandom
@@ -50,6 +53,30 @@ class MainActivity : AppCompatActivity() {
     private var serverPort: Int = 0
     private lateinit var appSecret: String
     private lateinit var setupCode: String
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    private val fileChooserLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val callback = filePathCallback
+            filePathCallback = null
+            if (callback == null) return@registerForActivityResult
+
+            if (result.resultCode == RESULT_OK && result.data != null) {
+                val data = result.data!!
+                val uris = mutableListOf<Uri>()
+                val clipData = data.clipData
+                if (clipData != null) {
+                    for (i in 0 until clipData.itemCount) {
+                        clipData.getItemAt(i).uri?.let { uris.add(it) }
+                    }
+                } else {
+                    data.data?.let { uris.add(it) }
+                }
+                callback.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
+            } else {
+                callback.onReceiveValue(null)
+            }
+        }
 
     @Volatile
     private var serverStarted = false
@@ -79,11 +106,23 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (::webView.isInitialized && webView.canGoBack()) {
-                    webView.goBack()
-                } else {
+                if (!::webView.isInitialized) {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
+                    return
+                }
+                webView.evaluateJavascript(
+                    "(function(){ return window.__handleAndroidBack ? window.__handleAndroidBack() : false; })()"
+                ) { result ->
+                    if (result == "true") {
+                        return@evaluateJavascript
+                    }
+                    if (webView.canGoBack()) {
+                        webView.goBack()
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
                 }
             }
         })
@@ -139,6 +178,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                CookieManager.getInstance().flush()
                 loadingOverlay.visibility = View.GONE
             }
         }
@@ -184,6 +224,26 @@ class MainActivity : AppCompatActivity() {
                     .show()
                 return true
             }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                return try {
+                    fileChooserLauncher.launch(intent)
+                    true
+                } catch (_: Exception) {
+                    this@MainActivity.filePathCallback = null
+                    false
+                }
+            }
         }
 
         webView.addJavascriptInterface(AndroidDownloadBridge(), "AndroidDownloadBridge")
@@ -205,7 +265,7 @@ class MainActivity : AppCompatActivity() {
                 val filesDirPath = filesDir.absolutePath
                 val needsSetup = !entryModule.callAttr("is_setup_complete", filesDirPath).toBoolean()
 
-                serverPort = ServerSocket(0).use { it.localPort }
+                serverPort = allocateLocalPort()
 
                 // Thread dedicada para o servidor HTTP local
                 val serverThread = Thread {
@@ -242,6 +302,22 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun allocateLocalPort(): Int {
+        val prefs = getSharedPreferences("openkofre_prefs", Context.MODE_PRIVATE)
+        val savedPort = prefs.getInt("server_port", 0)
+        val loopback = InetAddress.getByName("127.0.0.1")
+        if (savedPort in 1024..65535) {
+            try {
+                return ServerSocket(savedPort, 1, loopback).use { it.localPort }
+            } catch (_: Exception) {
+                // Porta anterior ocupada; aloca uma nova
+            }
+        }
+        val newPort = ServerSocket(0, 1, loopback).use { it.localPort }
+        prefs.edit().putInt("server_port", newPort).apply()
+        return newPort
     }
 
     private fun waitForServerReady(port: Int): Boolean {
@@ -410,6 +486,7 @@ class MainActivity : AppCompatActivity() {
             mimeType.contains("csv") -> "csv"
             mimeType.contains("pdf") -> "pdf"
             mimeType.contains("spreadsheetml") -> "xlsx"
+            mimeType.contains("sqlite") -> "db"
             else -> "bin"
         }
         return "$clean.$ext"
@@ -494,6 +571,16 @@ class MainActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        CookieManager.getInstance().flush()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        CookieManager.getInstance().flush()
     }
 
     override fun onDestroy() {

@@ -2019,18 +2019,32 @@ const App = {
     }
   },
 
+  triggerBlobDownload(blob, fileName, mimeType) {
+    if (window.AndroidDownloadBridge && typeof window.AndroidDownloadBridge.saveBase64File === 'function') {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        window.AndroidDownloadBridge.saveBase64File(reader.result, fileName, mimeType);
+      };
+      reader.readAsDataURL(blob);
+      return;
+    }
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
   async downloadBackup() {
     try {
       const backup = await API.getBackup();
       const str = JSON.stringify(backup, null, 2);
       const blob = new Blob([str], { type: 'application/json' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `minhas_financas_backup_${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const fileName = `minhas_financas_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      this.triggerBlobDownload(blob, fileName, 'application/json');
       this.showToast('Backup JSON baixado!', 'success');
     } catch (err) {
       this.showToast('Erro ao gerar backup.', 'danger');
@@ -2045,13 +2059,8 @@ const App = {
       });
       if (!resp.ok) throw new Error('Falha ao exportar banco.');
       const blob = await resp.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `financas_backup_${new Date().toISOString().slice(0, 10)}.db`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const fileName = `financas_backup_${new Date().toISOString().slice(0, 10)}.db`;
+      this.triggerBlobDownload(blob, fileName, 'application/x-sqlite3');
       this.showToast('Download do banco SQLite (.db) concluído!', 'success');
     } catch (err) {
       this.showToast(err.message || 'Erro ao baixar arquivo do banco.', 'danger');
@@ -2416,7 +2425,13 @@ const App = {
         const json = JSON.parse(e.target.result);
         await API.restoreBackup(json);
         this.showToast('Backup restaurado com sucesso!', 'success');
+        if (window.Mercado) {
+          Mercado.state.currentCompra = null;
+        }
         await this.loadInitialData();
+        if (this.state.currentTab === 'mercado' && window.Mercado) {
+          await Mercado.openTab();
+        }
       } catch (err) {
         this.showToast('Arquivo de backup inválido.', 'danger');
       }
@@ -2542,6 +2557,29 @@ const App = {
       });
     }
   }
+};
+
+// Handler do botão Voltar do Android WebView
+window.__handleAndroidBack = function () {
+  const openModals = Array.from(document.querySelectorAll('.modal-overlay.active'))
+    .filter((m) => m.id !== 'modal-login' && m.id !== 'modal-setup');
+  if (openModals.length > 0) {
+    const topModal = openModals[openModals.length - 1];
+    App.toggleModal(topModal.id, false);
+    return true;
+  }
+
+  if (window.App && App.state.currentTab === 'mercado' && window.Mercado) {
+    if (Mercado.state.subview && Mercado.state.subview !== 'home') {
+      Mercado.switchView('home');
+      if (typeof Mercado.loadComprasLists === 'function') {
+        Mercado.loadComprasLists().then(() => Mercado.renderHome());
+      }
+      return true;
+    }
+  }
+
+  return false;
 };
 
 // Start app on DOM ready

@@ -35,9 +35,31 @@ try:
 except ImportError:
     reports = None
 
+def is_demo_mode():
+    """Retorna True quando o servidor está em modo demonstração (--demo ou DEMO_MODE=1)."""
+    return '--demo' in sys.argv or os.environ.get('DEMO_MODE') == '1'
+
+DEMO_IGNORED_ENV_VARS = (
+    'ADMIN_EMAIL',
+    'APP_SECRET',
+    'EMAIL_PROVIDER',
+    'RESEND_API_KEY',
+    'SMTP_HOST',
+    'SMTP_PORT',
+    'SMTP_USER',
+    'SMTP_PASS',
+    'SMTP_SSL',
+)
+
+def get_env_file_path():
+    """Retorna o caminho do arquivo .env (respeitando ENV_FILE se definido)."""
+    return os.environ.get('ENV_FILE') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env')
+
 def load_env_file():
     """Carrega variáveis do arquivo .env para o os.environ sem sobrescrever variáveis já exportadas."""
-    env_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env')
+    if is_demo_mode():
+        return
+    env_file = get_env_file_path()
     if not os.path.exists(env_file):
         return
     try:
@@ -62,7 +84,7 @@ STATIC_DIR = os.environ.get('STATIC_DIR') or os.path.join(os.path.dirname(os.pat
 BACKUP_DIR = os.environ.get('BACKUP_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backups')
 PORT = int(os.environ.get('PORT', 8000))
 HOST = os.environ.get('HOST', '127.0.0.1')
-APP_SECRET = os.environ.get('APP_SECRET', '')
+APP_SECRET = '' if is_demo_mode() else os.environ.get('APP_SECRET', '')
 SETUP_CODE = None
 
 # Ensure backup and static dirs exist
@@ -91,27 +113,30 @@ def get_app_config():
     cfgs = {r['key']: r['value'] for r in c.fetchall()}
     conn.close()
 
-    # Variáveis de ambiente (.env) têm precedência para segurança e credenciais
-    env_mappings = {
-        'admin_email': 'ADMIN_EMAIL',
-        'email_provider': 'EMAIL_PROVIDER',
-        'smtp_host': 'SMTP_HOST',
-        'smtp_port': 'SMTP_PORT',
-        'smtp_user': 'SMTP_USER',
-        'smtp_pass': 'SMTP_PASS',
-        'smtp_ssl': 'SMTP_SSL',
-        'resend_api_key': 'RESEND_API_KEY'
-    }
-    for cfg_key, env_var in env_mappings.items():
-        val = os.environ.get(env_var)
-        if val is not None and val != '':
-            cfgs[cfg_key] = val
+    # Variáveis de ambiente (.env) têm precedência para segurança e credenciais (exceto em modo demo)
+    if not is_demo_mode():
+        env_mappings = {
+            'admin_email': 'ADMIN_EMAIL',
+            'email_provider': 'EMAIL_PROVIDER',
+            'smtp_host': 'SMTP_HOST',
+            'smtp_port': 'SMTP_PORT',
+            'smtp_user': 'SMTP_USER',
+            'smtp_pass': 'SMTP_PASS',
+            'smtp_ssl': 'SMTP_SSL',
+            'resend_api_key': 'RESEND_API_KEY'
+        }
+        for cfg_key, env_var in env_mappings.items():
+            val = os.environ.get(env_var)
+            if val is not None and val != '':
+                cfgs[cfg_key] = val
     return cfgs
 
 def set_env_var(key, val):
     """Atualiza variável no ambiente e persiste no arquivo .env local com permissões restritas."""
+    if is_demo_mode():
+        return
     os.environ[key] = str(val)
-    env_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env')
+    env_file = get_env_file_path()
     lines = []
     if os.path.exists(env_file):
         try:
@@ -3820,11 +3845,15 @@ def seed_demo_data():
     return demo_email, demo_pass
 
 def main():
-    global DB_PATH
-    is_demo = '--demo' in sys.argv or os.environ.get('DEMO_MODE') == '1'
+    global DB_PATH, APP_SECRET
+    is_demo = is_demo_mode()
 
     print("=" * 60)
     if is_demo:
+        os.environ['DEMO_MODE'] = '1'
+        APP_SECRET = ''
+        for _var in DEMO_IGNORED_ENV_VARS:
+            os.environ.pop(_var, None)
         demo_db = os.path.join(tempfile.gettempdir(), f"financas_demo_{os.getpid()}.db")
         if os.path.exists(demo_db):
             os.remove(demo_db)
