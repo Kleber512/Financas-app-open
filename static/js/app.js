@@ -171,7 +171,7 @@ const App = {
 
     // No celular, o Lançamento Rápido é a página inicial padrão
     if (window.innerWidth <= 768) {
-      this.state.currentTab = 'rapido';
+      this.switchTab('rapido');
     }
 
     // Verificar se setup inicial foi concluído
@@ -270,6 +270,16 @@ const App = {
 
   switchTab(tabName) {
     this.state.currentTab = tabName;
+
+    if (this._rapidoFocusTimer) {
+      clearTimeout(this._rapidoFocusTimer);
+      this._rapidoFocusTimer = null;
+    }
+
+    // Evita que um input oculto na aba anterior mantenha foco/teclado preso no WebView
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
     
     // Update bottom nav
     document.querySelectorAll('.bottom-nav .nav-item').forEach(el => {
@@ -288,10 +298,19 @@ const App = {
       view.style.display = view.id === `view-${tabName}` ? 'block' : 'none';
     });
 
+    // Garante que a nova aba fique visível no topo ao trocar de uma aba longa
+    window.scrollTo(0, 0);
+
     if (tabName === 'rapido') {
       this.renderQuickEntrySelects();
       const valInput = document.getElementById('rapido-valor');
-      if (valInput) setTimeout(() => valInput.focus(), 150);
+      if (valInput) {
+        this._rapidoFocusTimer = setTimeout(() => {
+          if (this.state.currentTab === 'rapido') {
+            valInput.focus();
+          }
+        }, 150);
+      }
     } else if (tabName === 'estatisticas') {
       this.renderEstatisticas();
     } else if (tabName === 'metas') {
@@ -1474,14 +1493,125 @@ const App = {
     }
   },
 
-  async deleteLancamento(id) {
-    if (!confirm('Deseja realmente excluir este lançamento?')) return;
+  findLancamentoById(id) {
+    const data = this.state.monthData;
+    if (!data || !data.por_categoria) return null;
+    for (const group of data.por_categoria) {
+      const found = (group.itens || []).find(i => i.id === id);
+      if (found) return found;
+    }
+    return null;
+  },
+
+  deleteLancamento(id) {
+    const item = this.findLancamentoById(id);
+    if (!item) {
+      this.showToast('Lançamento não encontrado na lista atual. Recarregando...', 'warning');
+      this.loadCurrentMonthData();
+      return;
+    }
+
+    this.state.deletingLancamentoId = id;
+    const summaryEl = document.getElementById('delete-lanc-summary');
+    const parcelaInfoEl = document.getElementById('delete-lanc-parcela-info');
+    const errEl = document.getElementById('delete-lanc-error');
+    const btnSingle = document.getElementById('btn-delete-lanc-single');
+    const btnGrupo = document.getElementById('btn-delete-lanc-grupo');
+    const btnConfirm = document.getElementById('btn-delete-lanc-confirm');
+
+    if (errEl) {
+      errEl.style.display = 'none';
+      errEl.textContent = '';
+    }
+
+    const desc = item.descricao ? this.escapeHtml(item.descricao) : '<em>(Sem descrição)</em>';
+    const dataTxt = item.data_compra ? this.formatDate(item.data_compra) : 'Sem data';
+    const valorTxt = this.formatMoney(item.valor);
+    const formaTxt = this.escapeHtml(item.cartao_nome || '-');
+    const revisarBadge = item.revisar ? ' <span class="badge badge-revisar">⚠️ Revisar</span>' : '';
+
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <div><strong>Descrição:</strong> ${desc}${revisarBadge}</div>
+        <div><strong>Valor:</strong> ${valorTxt}</div>
+        <div><strong>Data:</strong> ${dataTxt}</div>
+        <div><strong>Forma:</strong> ${formaTxt}</div>
+      `;
+    }
+
+    const grupoCount = Number(item.grupo_parcelas_count || 1);
+    const isGrupoParcelado = Boolean(item.parcelado && item.grupo_parcela_id && grupoCount > 1);
+
+    if (isGrupoParcelado) {
+      if (parcelaInfoEl) {
+        parcelaInfoEl.style.display = 'block';
+        parcelaInfoEl.innerHTML = `📦 <strong>Compra parcelada (${item.parcela_atual}ª de ${item.total_parcelas}):</strong> existem <strong>${grupoCount} parcela(s)</strong> neste grupo. Escolha se deseja apagar apenas esta parcela ou todas as ${grupoCount} parcelas.`;
+      }
+      if (btnSingle) {
+        btnSingle.style.display = 'inline-flex';
+        btnSingle.disabled = false;
+      }
+      if (btnGrupo) {
+        btnGrupo.style.display = 'inline-flex';
+        btnGrupo.disabled = false;
+        btnGrupo.textContent = `🗑️ Apagar todas (${grupoCount} parcelas do grupo)`;
+      }
+      if (btnConfirm) btnConfirm.style.display = 'none';
+    } else {
+      if (parcelaInfoEl) parcelaInfoEl.style.display = 'none';
+      if (btnSingle) btnSingle.style.display = 'none';
+      if (btnGrupo) btnGrupo.style.display = 'none';
+      if (btnConfirm) {
+        btnConfirm.style.display = 'inline-flex';
+        btnConfirm.disabled = false;
+      }
+    }
+
+    this.toggleModal('modal-confirm-delete-lancamento', true);
+  },
+
+  closeDeleteLancamentoModal() {
+    this.state.deletingLancamentoId = null;
+    this.toggleModal('modal-confirm-delete-lancamento', false);
+  },
+
+  async confirmDeleteLancamento(escopo = 'single') {
+    const id = this.state.deletingLancamentoId;
+    if (!id) return;
+
+    const errEl = document.getElementById('delete-lanc-error');
+    const btns = [
+      document.getElementById('btn-delete-lanc-single'),
+      document.getElementById('btn-delete-lanc-grupo'),
+      document.getElementById('btn-delete-lanc-confirm')
+    ].filter(Boolean);
+
+    btns.forEach(b => { b.disabled = true; });
+    if (errEl) {
+      errEl.style.display = 'none';
+      errEl.textContent = '';
+    }
+
     try {
-      await API.deleteLancamento(id);
-      this.showToast('Lançamento excluído!', 'success');
+      const res = await API.deleteLancamento(id, escopo);
+      this.closeDeleteLancamentoModal();
+      this.showToast((res && res.message) || 'Lançamento excluído!', 'success');
+      this._lastStats = null;
+      this._lastCurStats = null;
       await this.loadCurrentMonthData();
+      if (this.state.currentTab === 'estatisticas') {
+        await this.renderEstatisticas();
+      } else if (this.state.currentTab === 'metas') {
+        await this.renderMetas();
+      }
     } catch (err) {
-      this.showToast('Erro ao excluir lançamento.', 'danger');
+      const msg = (err && err.message) ? err.message : 'Erro ao excluir lançamento.';
+      if (errEl) {
+        errEl.textContent = `Erro ao apagar: ${msg}`;
+        errEl.style.display = 'block';
+      }
+      this.showToast(`Erro ao excluir: ${msg}`, 'danger');
+      btns.forEach(b => { b.disabled = false; });
     }
   },
 
@@ -2349,6 +2479,9 @@ const App = {
   toggleModal(modalId, show) {
     const modal = document.getElementById(modalId);
     if (modal) {
+      if (!show && document.activeElement && modal.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
       modal.classList.toggle('active', show);
     }
   },

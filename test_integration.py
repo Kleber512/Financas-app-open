@@ -1205,11 +1205,123 @@ def run_tests():
 
         print("✓ Teste 41: Backup/Restore das tabelas Mercado, exclusão sem órfãos e migração segura validados.")
 
+        # 42. Exclusão de lançamentos (todos os tipos + parcela única vs. grupo + mês anterior + 404)
+        def _api_call(path, method='GET', body_dict=None):
+            data_bytes = json.dumps(body_dict).encode('utf-8') if body_dict is not None else None
+            r = urllib.request.Request(f"{base_url}{path}", data=data_bytes, headers=headers, method=method)
+            with urllib.request.urlopen(r) as resp:
+                return resp.status, json.loads(resp.read().decode('utf-8'))
+
+        _, cards_res = _api_call('/api/cartoes')
+        deb_card = next((c for c in cards_res if c['tipo'] == 'debito'), None)
+        if not deb_card:
+            _, created_deb = _api_call('/api/cartoes', 'POST', {'nome': 'Débito Teste Del', 'tipo': 'debito'})
+            deb_id_del = created_deb['id']
+        else:
+            deb_id_del = deb_card['id']
+
+        cred_card = next((c for c in cards_res if c['tipo'] == 'credito'), None)
+        if not cred_card:
+            _, created_cred = _api_call('/api/cartoes', 'POST', {'nome': 'Crédito Teste Del', 'tipo': 'credito', 'dia_fechamento': 10, 'dia_vencimento': 20})
+            cred_id_del = created_cred['id']
+        else:
+            cred_id_del = cred_card['id']
+
+        _, mes_del = _api_call('/api/mes/2026-08')
+        cat_id_del = mes_del['por_categoria'][0]['categoria']['id']
+
+        # Criar os 5 tipos no mês 2026-08 (mês anterior)
+        _api_call('/api/lancamentos', 'POST', {'mes_ref': '2026-08', 'data_compra': '2026-08-01', 'categoria_id': cat_id_del, 'cartao_id': deb_id_del, 'valor': 40.0, 'descricao': 'Teste À Vista'})
+        _api_call('/api/lancamentos', 'POST', {'mes_ref': '2026-08', 'data_compra': '2026-08-02', 'categoria_id': cat_id_del, 'cartao_id': cred_id_del, 'valor': 60.0, 'descricao': 'Teste Crédito'})
+        _api_call('/api/lancamentos', 'POST', {'mes_ref': '2026-08', 'data_compra': '', 'categoria_id': cat_id_del, 'cartao_id': deb_id_del, 'valor': 25.0, 'descricao': 'Teste Data Vazia'})
+        _api_call('/api/lancamentos', 'POST', {'mes_ref': '2026-08', 'data_compra': None, 'categoria_id': cat_id_del, 'cartao_id': deb_id_del, 'valor': 35.0, 'descricao': 'Teste Revisar', 'revisar': 1, 'revisar_motivo': 'Conferir'})
+        _api_call('/api/lancamentos', 'POST', {'mes_ref': '2026-08', 'data_compra': '2026-08-05', 'categoria_id': cat_id_del, 'cartao_id': cred_id_del, 'valor': 300.0, 'descricao': 'Teste Parcelado 3x', 'parcelado': True, 'total_parcelas': 3, 'tipo_valor': 'total'})
+
+        _, mes_08 = _api_call('/api/mes/2026-08')
+        itens_08 = [it for g in mes_08['por_categoria'] for it in g['itens']]
+        assert len(itens_08) == 5, f"Esperado 5 itens em 2026-08, obtido {len(itens_08)}"
+        parc_1 = next(it for it in itens_08 if it['parcelado'] == 1)
+        assert parc_1['grupo_parcelas_count'] == 3, f"Esperado grupo_parcelas_count=3, obtido {parc_1.get('grupo_parcelas_count')}"
+
+        # Apagar os 4 não-parcelados
+        for it in itens_08:
+            if it['parcelado'] == 0:
+                st_d, res_d = _api_call(f"/api/lancamentos/{it['id']}", 'DELETE')
+                assert st_d == 200 and res_d.get('success') is True and res_d.get('deleted_count') == 1
+
+        # Apagar SOMENTE a 1ª parcela do grupo (escopo=single)
+        st_p1, res_p1 = _api_call(f"/api/lancamentos/{parc_1['id']}?escopo=single", 'DELETE')
+        assert st_p1 == 200 and res_p1.get('deleted_count') == 1
+
+        # Verificar que 2026-08 zerou e 2026-09 ainda tem a 2ª parcela com grupo_parcelas_count == 2
+        _, mes_08_after = _api_call('/api/mes/2026-08')
+        assert abs(mes_08_after['total_gastos'] - 0.0) < 0.01
+        _, mes_09 = _api_call('/api/mes/2026-09')
+        itens_09 = [it for g in mes_09['por_categoria'] for it in g['itens'] if it.get('grupo_parcela_id') == parc_1['grupo_parcela_id']]
+        assert len(itens_09) == 1 and itens_09[0]['grupo_parcelas_count'] == 2
+
+        # Apagar TODO o restante do grupo (escopo=grupo) a partir da 2ª parcela
+        st_pg, res_pg = _api_call(f"/api/lancamentos/{itens_09[0]['id']}?escopo=grupo", 'DELETE')
+        assert st_pg == 200 and res_pg.get('deleted_count') == 2
+
+        # Verificar que 2026-09 e 2026-10 ficaram sem parcelas do grupo
+        _, mes_10 = _api_call('/api/mes/2026-10')
+        itens_10 = [it for g in mes_10['por_categoria'] for it in g['itens'] if it.get('grupo_parcela_id') == parc_1['grupo_parcela_id']]
+        assert len(itens_10) == 0, "Parcela 3 deveria ter sido apagada junto com o grupo!"
+
+        # Verificar 404 para lançamento inexistente
+        try:
+            _api_call('/api/lancamentos/999999', 'DELETE')
+            assert False, "Esperado 404 ao excluir ID inexistente"
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+
+        # Verificar modal de confirmação e cache do service worker
+        with open(os.path.join(repo_dir, 'static', 'index.html'), 'r', encoding='utf-8') as f:
+            idx_html = f.read()
+        assert 'modal-confirm-delete-lancamento' in idx_html
+        assert 'Baixar backup agora' in idx_html
+        with open(os.path.join(repo_dir, 'static', 'service-worker.js'), 'r', encoding='utf-8') as f:
+            sw_txt = f.read()
+        assert 'openkofre-v3' in sw_txt
+
+        print("✓ Teste 42: Exclusão de todos os tipos de lançamento, parcela única vs. grupo, 404 e SW v3 validados.")
+
+        # 43. Backup -> Apagar dados -> Restaurar -> Conferir totais idênticos + Docs
+        _, mes_antes = _api_call('/api/mes/2026-12')
+        total_antes = mes_antes['total_gastos']
+        assert total_antes > 0, "Esperado total > 0 em 2026-12 antes do backup"
+
+        _, bkp_json = _api_call('/api/backup')
+        # Apagar todos os lançamentos de 2026-12
+        for g in mes_antes['por_categoria']:
+            for it in g['itens']:
+                _api_call(f"/api/lancamentos/{it['id']}", 'DELETE')
+        _, mes_zerado = _api_call('/api/mes/2026-12')
+        assert abs(mes_zerado['total_gastos'] - 0.0) < 0.01
+
+        # Restaurar backup JSON
+        st_rst, res_rst = _api_call('/api/restore', 'POST', bkp_json)
+        assert st_rst == 200 and res_rst.get('success') is True
+        _, mes_depois = _api_call('/api/mes/2026-12')
+        assert abs(mes_depois['total_gastos'] - total_antes) < 0.01, (
+            f"Total após restauração ({mes_depois['total_gastos']}) difere de antes ({total_antes})"
+        )
+
+        # Verificar tutorial de backup e links em README.md e CONTRIBUTING.md
+        assert os.path.exists(os.path.join(repo_dir, 'docs', 'BACKUP-E-RESTAURACAO.md'))
+        with open(os.path.join(repo_dir, 'README.md'), 'r', encoding='utf-8') as f:
+            assert 'docs/BACKUP-E-RESTAURACAO.md' in f.read()
+        with open(os.path.join(repo_dir, 'CONTRIBUTING.md'), 'r', encoding='utf-8') as f:
+            assert 'docs/BACKUP-E-RESTAURACAO.md' in f.read()
+
+        print("✓ Teste 43: Ciclo completo Backup -> Exclusão -> Restauração com totais idênticos e docs validados.")
+
         print("\n======================================================================")
-        print("TODOS OS 41 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
+        print("TODOS OS 43 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
         print("  → 18 testes básicos e de segurança")
         print("  → 8 testes restaurados (Fatura PDF, PDF/XLSX do mês, Lembretes, Backup, PBKDF2)")
-        print("  → 15 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1)")
+        print("  → 17 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1, Exclusão/Grupo, Backup/Restore)")
         print("======================================================================")
 
     finally:

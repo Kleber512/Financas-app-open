@@ -57,19 +57,23 @@ def load_env_file():
 
 load_env_file()
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'financas.db')
-STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
-BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backups')
+DB_PATH = os.environ.get('DB_PATH') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'financas.db')
+STATIC_DIR = os.environ.get('STATIC_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
+BACKUP_DIR = os.environ.get('BACKUP_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backups')
 PORT = int(os.environ.get('PORT', 8000))
 HOST = os.environ.get('HOST', '127.0.0.1')
+APP_SECRET = os.environ.get('APP_SECRET', '')
 SETUP_CODE = None
 
 # Ensure backup and static dirs exist
 os.makedirs(BACKUP_DIR, exist_ok=True)
-os.makedirs(STATIC_DIR, exist_ok=True)
-os.makedirs(os.path.join(STATIC_DIR, 'css'), exist_ok=True)
-os.makedirs(os.path.join(STATIC_DIR, 'js'), exist_ok=True)
-os.makedirs(os.path.join(STATIC_DIR, 'icons'), exist_ok=True)
+try:
+    os.makedirs(STATIC_DIR, exist_ok=True)
+    os.makedirs(os.path.join(STATIC_DIR, 'css'), exist_ok=True)
+    os.makedirs(os.path.join(STATIC_DIR, 'js'), exist_ok=True)
+    os.makedirs(os.path.join(STATIC_DIR, 'icons'), exist_ok=True)
+except OSError:
+    pass
 
 # Database Helpers
 def get_db():
@@ -1412,6 +1416,37 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def end_headers(self):
+        if getattr(self, '_pending_app_secret_cookie', None):
+            self.send_header(
+                'Set-Cookie',
+                f"app_secret={self._pending_app_secret_cookie}; Path=/; HttpOnly; SameSite=Lax"
+            )
+            self._pending_app_secret_cookie = None
+        super().end_headers()
+
+    def verify_app_secret(self):
+        """Exige segredo de sessão (header, query ?secret= ou cookie) quando APP_SECRET está definido."""
+        if not APP_SECRET:
+            return True
+        header_secret = self.headers.get('X-App-Secret', '').strip()
+        if header_secret and hmac.compare_digest(header_secret, APP_SECRET):
+            return True
+        parsed = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        query_secret = (query.get('secret') or [''])[0].strip()
+        if query_secret and hmac.compare_digest(query_secret, APP_SECRET):
+            self._pending_app_secret_cookie = APP_SECRET
+            return True
+        cookies = self.headers.get('Cookie', '')
+        for c in cookies.split(';'):
+            c = c.strip()
+            if c.startswith('app_secret='):
+                cookie_secret = c[len('app_secret='):].strip()
+                if cookie_secret and hmac.compare_digest(cookie_secret, APP_SECRET):
+                    return True
+        return False
+
     def send_json(self, data, status=200):
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
@@ -1465,6 +1500,8 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             self.wfile.write(b'404 Not Found')
 
     def do_GET(self):
+        if not self.verify_app_secret():
+            return self.send_json({'error': 'Acesso negado: segredo inválido.'}, 403)
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
@@ -1600,6 +1637,21 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             ORDER BY l.data_compra ASC, l.id ASC
             """, (m_ref,))
             lancamentos = [dict(r) for r in c.fetchall()]
+
+            # Contagem de parcelas restantes por grupo_parcela_id
+            grupo_counts = {}
+            grupo_ids = list({l['grupo_parcela_id'] for l in lancamentos if l.get('grupo_parcela_id')})
+            if grupo_ids:
+                placeholders = ','.join(['?'] * len(grupo_ids))
+                c.execute(
+                    f"SELECT grupo_parcela_id, COUNT(*) as cnt FROM lancamentos WHERE grupo_parcela_id IN ({placeholders}) GROUP BY grupo_parcela_id",
+                    grupo_ids,
+                )
+                for r in c.fetchall():
+                    grupo_counts[r['grupo_parcela_id']] = r['cnt']
+            for l in lancamentos:
+                gid = l.get('grupo_parcela_id')
+                l['grupo_parcelas_count'] = grupo_counts.get(gid, 1) if gid else 1
 
             # Group lancamentos by category
             por_categoria = {}
@@ -2190,6 +2242,8 @@ class AppRequestHandler(BaseHTTPRequestHandler):
         return self.send_json({'error': 'Rota não encontrada.'}, 404)
 
     def do_POST(self):
+        if not self.verify_app_secret():
+            return self.send_json({'error': 'Acesso negado: segredo inválido.'}, 403)
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         body = self.read_body_json()
@@ -3019,6 +3073,8 @@ class AppRequestHandler(BaseHTTPRequestHandler):
         return self.send_json({'error': 'Rota POST não encontrada.'}, 404)
 
     def do_PUT(self):
+        if not self.verify_app_secret():
+            return self.send_json({'error': 'Acesso negado: segredo inválido.'}, 403)
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         body = self.read_body_json()
@@ -3390,6 +3446,8 @@ class AppRequestHandler(BaseHTTPRequestHandler):
         return self.send_json({'error': 'Rota PUT não encontrada.'}, 404)
 
     def do_DELETE(self):
+        if not self.verify_app_secret():
+            return self.send_json({'error': 'Acesso negado: segredo inválido.'}, 403)
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
@@ -3399,13 +3457,36 @@ class AppRequestHandler(BaseHTTPRequestHandler):
         conn = get_db()
         c = conn.cursor()
 
-        # Excluir Lançamento
+        # Excluir Lançamento (individual ou todas as parcelas do mesmo grupo)
         if path.startswith('/api/lancamentos/'):
-            lid = int(path.split('/api/lancamentos/')[1])
-            c.execute("DELETE FROM lancamentos WHERE id = ?", (lid,))
+            try:
+                lid = int(path.split('/api/lancamentos/')[1].rstrip('/'))
+            except ValueError:
+                conn.close()
+                return self.send_json({'error': 'ID de lançamento inválido.'}, 400)
+
+            qs = urllib.parse.parse_qs(parsed.query)
+            escopo = qs.get('escopo', ['single'])[0]
+            apagar_grupo = (escopo == 'grupo') or (qs.get('grupo', ['0'])[0] == '1')
+
+            c.execute("SELECT id, grupo_parcela_id FROM lancamentos WHERE id = ?", (lid,))
+            row = c.fetchone()
+            if not row:
+                conn.close()
+                return self.send_json({'error': 'Lançamento não encontrado.'}, 404)
+
+            if apagar_grupo and row['grupo_parcela_id']:
+                c.execute("DELETE FROM lancamentos WHERE grupo_parcela_id = ?", (row['grupo_parcela_id'],))
+                deleted_count = c.rowcount
+                msg = f'{deleted_count} parcela(s) do grupo excluída(s)!'
+            else:
+                c.execute("DELETE FROM lancamentos WHERE id = ?", (lid,))
+                deleted_count = c.rowcount
+                msg = 'Lançamento excluído!'
+
             conn.commit()
             conn.close()
-            return self.send_json({'success': True, 'message': 'Lançamento excluído!'})
+            return self.send_json({'success': True, 'deleted_count': deleted_count, 'message': msg})
 
         # Excluir Renda Extra
         elif path.startswith('/api/rendas/'):
@@ -3614,7 +3695,8 @@ def ensure_setup_code():
     """Gera (se ainda não existir) e retorna o código aleatório válido apenas até o setup inicial."""
     global SETUP_CODE
     if SETUP_CODE is None:
-        SETUP_CODE = secrets.token_hex(8).upper()
+        env_code = os.environ.get('APP_SETUP_CODE', '').strip().upper()
+        SETUP_CODE = env_code if env_code else secrets.token_hex(8).upper()
     return SETUP_CODE
 
 def seed_demo_data():
@@ -3770,6 +3852,36 @@ def main():
     except KeyboardInterrupt:
         print("\nServidor encerrado.")
         httpd.server_close()
+
+def start_embedded_server(db_path=None, backup_dir=None, static_dir=None, port=0, app_secret='', setup_code=None):
+    """Inicia o servidor em modo embarcado (ex.: Android/Chaquopy), sempre em 127.0.0.1."""
+    global DB_PATH, BACKUP_DIR, STATIC_DIR, HOST, PORT, APP_SECRET, SETUP_CODE
+    if db_path:
+        DB_PATH = db_path
+    if backup_dir:
+        BACKUP_DIR = backup_dir
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+    if static_dir:
+        STATIC_DIR = static_dir
+    HOST = '127.0.0.1'
+    PORT = int(port)
+    APP_SECRET = app_secret or ''
+    if setup_code:
+        SETUP_CODE = str(setup_code).strip().upper()
+
+    init_db()
+    seed_initial_data()
+    perform_daily_backup()
+    if not is_setup_complete():
+        ensure_setup_code()
+
+    t = threading.Thread(target=background_reminder_worker, daemon=True)
+    t.start()
+
+    httpd = ThreadedHTTPServer(('127.0.0.1', PORT), AppRequestHandler)
+    actual_port = httpd.server_address[1]
+    PORT = actual_port
+    httpd.serve_forever()
 
 if __name__ == '__main__':
     main()
