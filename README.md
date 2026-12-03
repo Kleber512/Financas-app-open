@@ -168,6 +168,7 @@ PORT=8001 ./venv/bin/python3 test_integration.py
 
 ## 📄 Documentação, Segurança e Licença
 
+- Guia de Backup e Restauração: [docs/BACKUP-E-RESTAURACAO.md](docs/BACKUP-E-RESTAURACAO.md)
 - Licença: [MIT License](LICENSE)
 - Política de Segurança: [SECURITY.md](SECURITY.md)
 - Guia de Contribuição: [CONTRIBUTING.md](CONTRIBUTING.md)

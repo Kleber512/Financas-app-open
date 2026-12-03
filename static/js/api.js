@@ -109,8 +109,9 @@ const API = {
   updateLancamento(id, payload) {
     return this.request(`/api/lancamentos/${id}`, { method: 'PUT', body: payload });
   },
-  deleteLancamento(id) {
-    return this.request(`/api/lancamentos/${id}`, { method: 'DELETE' });
+  deleteLancamento(id, escopo = 'single') {
+    const query = escopo === 'grupo' ? '?escopo=grupo' : '';
+    return this.request(`/api/lancamentos/${id}${query}`, { method: 'DELETE' });
   },
   
   // Categorias
