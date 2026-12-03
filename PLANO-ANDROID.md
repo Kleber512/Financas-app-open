@@ -93,7 +93,7 @@ android/
 # O CI (GitHub Actions) constrói automaticamente sem necessidade de SDK local.
 
 # Para construir localmente (após instalar Android SDK):
-cd /home/kleberbolsista/financas-aberto/android
+cd ~/financas-aberto/android
 ./gradlew assembleDebug
 
 # APK gerado em:

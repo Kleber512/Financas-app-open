@@ -1,11 +1,13 @@
-const CACHE_NAME = 'openkofre-v3';
+const CACHE_NAME = 'openkofre-v4';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/css/app.css',
+  '/js/themes.js',
   '/js/api.js',
   '/js/charts.js',
   '/js/app.js',
+  '/js/mercado.js',
   '/manifest.json',
   '/icons/icon.svg',
   '/icons/icon-192.png',

@@ -10,10 +10,18 @@ import sqlite3
 import io
 from datetime import date
 
+# Isolar testes do .env local e de proxies HTTP do sistema
+os.environ['ADMIN_EMAIL'] = ''
+os.environ['APP_SECRET'] = ''
+os.environ['no_proxy'] = '127.0.0.1,localhost'
+os.environ['NO_PROXY'] = '127.0.0.1,localhost'
+
 # Import local project server
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import server
 import reports
+
+server.APP_SECRET = ''
 
 # Dados fictícios para testes
 TEST_EMAIL = 'teste@example.com'
@@ -1283,7 +1291,7 @@ def run_tests():
         assert 'Baixar backup agora' in idx_html
         with open(os.path.join(repo_dir, 'static', 'service-worker.js'), 'r', encoding='utf-8') as f:
             sw_txt = f.read()
-        assert 'openkofre-v3' in sw_txt
+        assert 'openkofre-v4' in sw_txt
 
         print("✓ Teste 42: Exclusão de todos os tipos de lançamento, parcela única vs. grupo, 404 e SW v3 validados.")
 
@@ -1375,11 +1383,47 @@ def run_tests():
 
         print("✓ Teste 44: Seed idempotente (marcas em config, reinício sem recriar apagados e banco legado) validado.")
 
+        # 45. Fase 2: Duplo-finalizar rejeitado no servidor + UI/XSS/Faxina
+        # Finalizar novamente a compra c1 já finalizada -> deve retornar 400 sem duplicar lançamentos
+        _, c1_before_dup = _m_call(f"/api/mercado/compras/{c1_id}")
+        lancs_before_dup = len(c1_before_dup['lancamentos_vinculados'])
+        st_dup, res_dup = _m_call(f"/api/mercado/compras/{c1_id}/finalizar", 'POST', {
+            'pagamentos': [{'cartao_id': deb_m['id'], 'valor': c1_before_dup['compra']['total']}]
+        })
+        assert st_dup == 400, f"Esperado 400 ao finalizar compra já finalizada, obtido {st_dup}: {res_dup}"
+        _, c1_after_dup = _m_call(f"/api/mercado/compras/{c1_id}")
+        assert len(c1_after_dup['lancamentos_vinculados']) == lancs_before_dup, "Duplo finalizar não pode duplicar lançamentos!"
+
+        # Verificar UI Fase 2, proteção XSS, inputmode="decimal", tela de conferência e faxina
+        assert 'id="view-mercado"' in idx_html
+        assert 'src="/js/mercado.js"' in idx_html
+        assert 'id="m-fin-step-2"' in idx_html
+        assert 'inputmode="decimal"' in idx_html
+
+        with open(os.path.join(repo_dir, 'static', 'js', 'mercado.js'), 'r', encoding='utf-8') as f:
+            mercado_js = f.read()
+        assert 'App.escapeHtml' in mercado_js
+        assert 'isSubmitting' in mercado_js and 'btn.disabled = true' in mercado_js
+
+        with open(os.path.join(repo_dir, 'static', 'js', 'app.js'), 'r', encoding='utf-8') as f:
+            app_js = f.read()
+        assert "tabName === 'mercado'" in app_js and "summaryGrid.style.display = isMercado ? 'none' : ''" in app_js
+
+        with open(os.path.join(repo_dir, 'PLANO-ANDROID.md'), 'r', encoding='utf-8') as f:
+            plano_txt = f.read()
+        assert '/home/kleber' not in plano_txt.lower()
+
+        with open(os.path.join(repo_dir, '.gitignore'), 'r', encoding='utf-8') as f:
+            gi_txt = f.read()
+        assert '.env.*' in gi_txt and '!.env.example' in gi_txt and '*.bak' in gi_txt
+
+        print("✓ Teste 45: Duplo-finalizar rejeitado, UI mobile-first, conferência, XSS, SW v4 e faxina validados.")
+
         print("\n======================================================================")
-        print("TODOS OS 44 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
+        print("TODOS OS 45 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
         print("  → 18 testes básicos e de segurança")
         print("  → 8 testes restaurados (Fatura PDF, PDF/XLSX do mês, Lembretes, Backup, PBKDF2)")
-        print("  → 18 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1, Exclusão/Grupo, Backup/Restore, Seed Idempotente)")
+        print("  → 19 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1 e 2, Exclusão/Grupo, Backup/Restore, Seed Idempotente)")
         print("======================================================================")
 
     finally:

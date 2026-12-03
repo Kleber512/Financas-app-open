@@ -20,7 +20,7 @@ Atualizações de código normalmente mantêm seus dados, **mas** imprevistos ac
 O sistema oferece **dois tipos de cópia de segurança**:
 
 1. **Backup em JSON (`financas_backup_....json`)** — usado para restaurar **pela própria tela do app**:
-   - **O que recupera:** meses, lançamentos (à vista, crédito e parcelas), categorias, limites por categoria, formas de pagamento/cartões, contas fixas e status de pagamento, rendas extras, dívidas e pagamentos de dívidas, movimentações da reserva de emergência e configurações gerais (moeda, meta, tema, lembretes).
+   - **O que recupera:** meses, lançamentos (à vista, crédito e parcelas), categorias, limites por categoria, formas de pagamento/cartões, contas fixas e status de pagamento, rendas extras, dívidas e pagamentos de dívidas, movimentações da reserva de emergência, dados da aba **Mercado** (mercados, categorias de item, catálogo de produtos, compras, itens e pagamentos vinculados) e configurações gerais (moeda, meta, tema, lembretes).
    - **O que NÃO recupera:** por segurança, o arquivo JSON **não inclui** sua senha de administrador, seu e-mail de login, a senha de e-mail (SMTP), a chave da API Resend nem a lista de compras futuras. Ao restaurar o JSON, você continua usando o login e a senha da instalação atual e, se usar envio de e-mail, basta preencher a senha SMTP novamente em **Ajustes**.
 
 2. **Cópia do banco de dados (`.db`, ex.: `financas_backup_....db`)** — cópia completa do arquivo SQLite:

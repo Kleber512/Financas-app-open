@@ -47,6 +47,7 @@
       <button class="btn btn-outline btn-sm" onclick="App.switchTab('resumo')">📋 Resumo</button>
       <button class="btn btn-outline btn-sm" onclick="App.switchTab('metas')">🎯 Metas & Dívidas</button>
       <button class="btn btn-outline btn-sm" onclick="App.switchTab('compras')">🛒 Compras futuras</button>
+      <button class="btn btn-outline btn-sm" onclick="App.switchTab('mercado')">🛍️ Mercado</button>
       <button class="btn btn-outline btn-sm" onclick="App.switchTab('estatisticas')">📈 Estatísticas</button>
       <button class="btn btn-outline btn-sm" onclick="App.switchTab('ajustes')">⚙️ Ajustes</button>
     </nav>
@@ -561,6 +562,193 @@
       </div>
     </section>
 
+    <!-- TAB 7: MERCADO (CARRINHO, HISTÓRICO, LISTA & COMPARAÇÃO) -->
+    <section id="view-mercado" class="tab-view" style="display: none;">
+      <div class="mercado-subnav" id="mercado-subnav">
+        <button type="button" class="btn btn-primary btn-sm" data-mview="home" onclick="Mercado.switchView('home')">🏠 Início</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-mview-carrinho" data-mview="carrinho" onclick="Mercado.switchView('carrinho')" style="display: none;">🛍️ Carrinho</button>
+        <button type="button" class="btn btn-outline btn-sm" data-mview="lista" onclick="Mercado.switchView('lista')">📝 Lista &amp; Comparação</button>
+        <button type="button" class="btn btn-outline btn-sm" data-mview="config" onclick="Mercado.switchView('config')">⚙️ Mercados &amp; Itens</button>
+      </div>
+
+      <!-- Subview 1: Início -->
+      <div id="mercado-sub-home" class="mercado-subview">
+        <div class="chart-card" style="margin-bottom: 16px;">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+            <div>
+              <h2 style="font-size: 18px; margin: 0 0 4px 0;">🛍️ Compras de Supermercado</h2>
+              <p style="font-size: 13px; color: var(--text-muted); margin: 0;">Registre item a item com soma em tempo real e lance no mês.</p>
+            </div>
+            <button type="button" class="btn btn-primary mercado-big-btn" onclick="Mercado.openNovaCompraModal()">+ Nova Compra</button>
+          </div>
+        </div>
+
+        <div class="chart-card" style="margin-bottom: 16px;">
+          <div class="chart-card-title">📝 Rascunhos em Andamento</div>
+          <div id="mercado-rascunhos-list"></div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-card-title">🧾 Compras Finalizadas</div>
+          <div id="mercado-finalizadas-list"></div>
+        </div>
+      </div>
+
+      <!-- Subview 2: Carrinho -->
+      <div id="mercado-sub-carrinho" class="mercado-subview" style="display: none; padding-bottom: 84px;">
+        <div class="chart-card" style="margin-bottom: 14px;">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
+            <div>
+              <button type="button" class="btn btn-outline btn-sm" onclick="Mercado.switchView('home')" style="margin-bottom: 6px;">← Voltar</button>
+              <h3 id="mercado-cart-title" style="margin: 0; font-size: 17px;">Carrinho</h3>
+              <div id="mercado-cart-subtitle" style="font-size: 12px; color: var(--text-muted); margin-top: 2px;"></div>
+            </div>
+            <div id="mercado-cart-status-badge"></div>
+          </div>
+        </div>
+
+        <!-- Adicionar item rápido -->
+        <div id="mercado-add-item-card" class="chart-card" style="margin-bottom: 14px;">
+          <div class="chart-card-title" style="margin-bottom: 10px;">➕ Adicionar Item</div>
+          <form id="form-mercado-add-item" onsubmit="event.preventDefault(); Mercado.addItem();">
+            <div class="form-group" style="position: relative; margin-bottom: 10px;">
+              <label class="form-label">Produto *</label>
+              <input type="text" id="m-item-nome" class="form-control" placeholder="Ex.: Arroz 5kg, Café, Leite..." autocomplete="off" oninput="Mercado.onProdutoInput()" required>
+              <div id="m-item-sugestoes" class="mercado-autocomplete" style="display: none;"></div>
+              <div id="m-item-ultimo-preco" style="font-size: 12px; color: var(--accent); margin-top: 4px; display: none;"></div>
+            </div>
+
+            <div class="mercado-form-grid">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label">Medida</label>
+                <input type="text" id="m-item-medida" class="form-control" inputmode="decimal" value="1" placeholder="1">
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label">Unidade</label>
+                <select id="m-item-unidade" class="form-control">
+                  <option value="un">un</option>
+                  <option value="g">g</option>
+                  <option value="kg">kg</option>
+                  <option value="ml">ml</option>
+                  <option value="L">L</option>
+                  <option value="pct">pct</option>
+                  <option value="cx">cx</option>
+                  <option value="dz">dz</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label">Categoria (opc.)</label>
+                <select id="m-item-cat" class="form-control"></select>
+              </div>
+            </div>
+
+            <div class="mercado-form-grid" style="margin-top: 10px;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label">Quantidade *</label>
+                <input type="text" id="m-item-qtd" class="form-control" inputmode="decimal" value="1" oninput="Mercado.updateAddItemPreview()" required>
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label">Preço unit. (R$) *</label>
+                <input type="text" id="m-item-preco" class="form-control" inputmode="decimal" placeholder="0,00" oninput="Mercado.updateAddItemPreview()" required>
+              </div>
+              <div class="form-group" style="margin-bottom: 0; display: flex; flex-direction: column; justify-content: flex-end;">
+                <div id="m-item-preview" class="surface-box-muted" style="text-align: center; font-weight: 700; padding: 10px;">R$ 0,00</div>
+              </div>
+            </div>
+
+            <button type="submit" id="btn-m-add-item" class="btn btn-primary mercado-big-btn" style="width: 100%; margin-top: 12px;">+ Adicionar ao Carrinho</button>
+          </form>
+        </div>
+
+        <!-- Itens no carrinho -->
+        <div class="chart-card" style="margin-bottom: 14px;">
+          <div class="chart-card-title">🛒 Itens no Carrinho (<span id="mercado-cart-count">0</span>)</div>
+          <div id="mercado-cart-items"></div>
+        </div>
+
+        <!-- Comparação entre mercados -->
+        <div class="chart-card" id="mercado-cart-comparacao-card" style="display: none; margin-bottom: 14px;">
+          <div class="chart-card-title">📊 Comparação com Outros Mercados</div>
+          <div id="mercado-cart-comparacao"></div>
+        </div>
+
+        <!-- Barra fixa no rodapé -->
+        <div class="mercado-sticky-footer" id="mercado-sticky-footer">
+          <div>
+            <div style="font-size: 11px; color: var(--text-muted);">Total da Compra</div>
+            <div id="mercado-cart-total" class="tabular-nums" style="font-size: 20px; font-weight: 800; color: var(--text-primary);">R$ 0,00</div>
+          </div>
+          <div id="mercado-footer-actions"></div>
+        </div>
+      </div>
+
+      <!-- Subview 3: Lista & Comparação -->
+      <div id="mercado-sub-lista" class="mercado-subview" style="display: none;">
+        <div class="chart-card" style="margin-bottom: 14px;">
+          <div class="chart-card-title">📝 Lista de Compras (Planejamento)</div>
+          <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">
+            Monte sua lista para comparar o total estimado por mercado com base nos últimos preços registrados.
+          </p>
+          <div class="mercado-form-grid">
+            <div class="form-group" style="margin-bottom: 0; position: relative;">
+              <label class="form-label">Produto</label>
+              <input type="text" id="m-lista-nome" class="form-control" placeholder="Nome do produto..." autocomplete="off" oninput="Mercado.onListaProdutoInput()">
+              <div id="m-lista-sugestoes" class="mercado-autocomplete" style="display: none;"></div>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label">Medida / Unid.</label>
+              <div style="display: flex; gap: 6px;">
+                <input type="text" id="m-lista-medida" class="form-control" inputmode="decimal" value="1" style="width: 72px;">
+                <select id="m-lista-unidade" class="form-control">
+                  <option value="un">un</option><option value="g">g</option><option value="kg">kg</option>
+                  <option value="ml">ml</option><option value="L">L</option><option value="pct">pct</option>
+                  <option value="cx">cx</option><option value="dz">dz</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label">Qtd.</label>
+              <div style="display: flex; gap: 6px;">
+                <input type="text" id="m-lista-qtd" class="form-control" inputmode="decimal" value="1">
+                <button type="button" class="btn btn-primary" onclick="Mercado.addListaItem()">+</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="mercado-lista-itens" style="margin-top: 14px;"></div>
+
+          <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px;">
+            <button type="button" id="btn-m-comparar-lista" class="btn btn-primary mercado-big-btn" onclick="Mercado.compararLista()">🔍 Comparar Mercados</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="Mercado.limparLista()">Limpar lista</button>
+          </div>
+        </div>
+
+        <div class="chart-card" id="mercado-lista-resultado-card" style="display: none;">
+          <div class="chart-card-title">🏪 Estimativa por Mercado</div>
+          <div id="mercado-lista-resultado"></div>
+        </div>
+      </div>
+
+      <!-- Subview 4: Mercados & Categorias -->
+      <div id="mercado-sub-config" class="mercado-subview" style="display: none;">
+        <div class="chart-card" style="margin-bottom: 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <div class="chart-card-title" style="margin: 0;">🏪 Mercados</div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="Mercado.addMercadoPrompt()">+ Novo Mercado</button>
+          </div>
+          <div id="mercado-config-mercados"></div>
+        </div>
+
+        <div class="chart-card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <div class="chart-card-title" style="margin: 0;">🏷️ Categorias de Item</div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="Mercado.addCatItemPrompt()">+ Nova Categoria</button>
+          </div>
+          <div id="mercado-config-cats"></div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- Mobile Floating Action Button (FAB) -->
@@ -587,6 +775,12 @@
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
       </svg>
       <span>Resumo</span>
+    </div>
+    <div class="nav-item" data-tab="mercado" onclick="App.switchTab('mercado')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>
+      </svg>
+      <span>Mercado</span>
     </div>
     <div class="nav-item" data-tab="metas" onclick="App.switchTab('metas')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1238,11 +1432,149 @@
     </div>
   </div>
 
+  <!-- Modals da Aba Mercado -->
+  <!-- M1. Nova Compra -->
+  <div class="modal-overlay" id="modal-mercado-nova-compra">
+    <div class="modal-content" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3>🛍️ Nova Compra de Mercado</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-mercado-nova-compra', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); Mercado.createNovaCompra();">
+        <div class="form-group">
+          <label class="form-label">Mercado *</label>
+          <select id="m-nova-mercado" class="form-control" required></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Data da Compra *</label>
+          <input type="date" id="m-nova-data" class="form-control" required>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-mercado-nova-compra', false)">Cancelar</button>
+          <button type="submit" id="btn-m-nova-compra-submit" class="btn btn-primary">Abrir Carrinho</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- M2. Editar Item do Carrinho -->
+  <div class="modal-overlay" id="modal-mercado-edit-item">
+    <div class="modal-content" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3>✏️ Editar Item</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-mercado-edit-item', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); Mercado.saveEditItem();">
+        <div id="m-edit-item-nome" style="font-weight: 700; margin-bottom: 12px;"></div>
+        <div class="form-group">
+          <label class="form-label">Quantidade *</label>
+          <input type="text" id="m-edit-item-qtd" class="form-control" inputmode="decimal" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Preço Unitário (R$) *</label>
+          <input type="text" id="m-edit-item-preco" class="form-control" inputmode="decimal" required>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-mercado-edit-item', false)">Cancelar</button>
+          <button type="submit" id="btn-m-edit-item-submit" class="btn btn-primary">Salvar Item</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- M3. Finalizar / Salvar Pagamento (Passo 1: Divisão | Passo 2: Conferência) -->
+  <div class="modal-overlay" id="modal-mercado-finalizar">
+    <div class="modal-content" style="max-width: 520px;">
+      <div class="modal-header">
+        <h3 id="m-fin-title">💳 Pagamento da Compra</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-mercado-finalizar', false)">&times;</button>
+      </div>
+
+      <!-- Passo 1: Divisão do pagamento -->
+      <div id="m-fin-step-1">
+        <div class="surface-box-muted" style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+          <span>Total da compra:</span>
+          <strong id="m-fin-total-display" class="tabular-nums" style="font-size: 18px;">R$ 0,00</strong>
+        </div>
+
+        <div id="m-fin-pagamentos-list"></div>
+        <button type="button" class="btn btn-outline btn-sm" style="margin-bottom: 12px;" onclick="Mercado.addPagamentoRow()">+ Dividir pagamento</button>
+
+        <div id="m-fin-diff-box" class="surface-box-muted" style="margin-bottom: 12px; font-size: 13px; font-weight: 600;"></div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-mercado-finalizar', false)">Cancelar</button>
+          <button type="button" id="btn-m-fin-next" class="btn btn-primary" onclick="Mercado.goToConferencia()">Revisar e Conferir →</button>
+        </div>
+      </div>
+
+      <!-- Passo 2: Tela de Conferência -->
+      <div id="m-fin-step-2" style="display: none;">
+        <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 10px;">
+          Confira os dados abaixo antes de lançar no mês:
+        </p>
+        <div id="m-fin-conferencia-resumo" class="surface-box-muted" style="margin-bottom: 14px; font-size: 13px; line-height: 1.6;"></div>
+        <div id="m-fin-error" style="display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(239, 68, 68, 0.12); border: 1px solid var(--danger); color: var(--danger); font-size: 13px;"></div>
+        <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;">
+          <button type="button" id="btn-m-fin-back" class="btn btn-secondary" onclick="Mercado.backToPagamentoStep()">← Voltar</button>
+          <button type="button" id="btn-m-fin-confirm" class="btn btn-primary" onclick="Mercado.confirmarFinalizacao()">✅ Confirmar e Lançar no Mês</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- M4. Usar como Lista -->
+  <div class="modal-overlay" id="modal-mercado-usar-lista">
+    <div class="modal-content" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3>📋 Usar Compra como Lista</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-mercado-usar-lista', false)">&times;</button>
+      </div>
+      <form onsubmit="event.preventDefault(); Mercado.confirmUsarComoLista();">
+        <div class="form-group">
+          <label class="form-label">Mercado para a nova compra</label>
+          <select id="m-lista-modal-mercado" class="form-control" required></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Preços iniciais</label>
+          <select id="m-lista-modal-preco-modo" class="form-control">
+            <option value="vazio">Começar com preço zerado (preencher na hora)</option>
+            <option value="anterior">Preencher com o preço anterior como referência</option>
+          </select>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-mercado-usar-lista', false)">Cancelar</button>
+          <button type="submit" id="btn-m-usar-lista-submit" class="btn btn-primary">Criar Rascunho</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- M5. Confirmar Exclusão de Compra de Mercado -->
+  <div class="modal-overlay" id="modal-mercado-confirm-delete">
+    <div class="modal-content" style="max-width: 450px;">
+      <div class="modal-header">
+        <h3 style="color: var(--danger);">🗑️ Apagar Compra de Mercado</h3>
+        <button class="modal-close" onclick="App.toggleModal('modal-mercado-confirm-delete', false)">&times;</button>
+      </div>
+      <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 10px;">
+        Tem certeza que deseja apagar esta compra? Esta ação não pode ser desfeita.
+      </p>
+      <div id="m-del-summary" class="surface-box-muted" style="margin-bottom: 12px; font-size: 13px; line-height: 1.6;"></div>
+      <div id="m-del-error" style="display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(239, 68, 68, 0.12); border: 1px solid var(--danger); color: var(--danger); font-size: 13px;"></div>
+      <div style="display: flex; justify-content: flex-end; gap: 8px;">
+        <button type="button" class="btn btn-secondary" onclick="App.toggleModal('modal-mercado-confirm-delete', false)">Cancelar</button>
+        <button type="button" id="btn-m-del-confirm" class="btn btn-primary" style="background: var(--danger); border-color: var(--danger);" onclick="Mercado.confirmDeleteCompra()">🗑️ Apagar Tudo</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Scripts -->
   <script src="/js/themes.js"></script>
   <script src="/js/api.js"></script>
   <script src="/js/charts.js"></script>
   <script src="/js/app.js"></script>
+  <script src="/js/mercado.js"></script>
 
   <!-- PWA Service Worker Registration -->
   <script>

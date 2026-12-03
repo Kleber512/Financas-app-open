@@ -13,8 +13,9 @@
 
 # 2. Arquivos de variáveis de ambiente e segredos locais
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.bak
 
 # 3. Pasta de backups (diários e manuais)
 backups/

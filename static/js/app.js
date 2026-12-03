@@ -298,6 +298,22 @@ const App = {
       view.style.display = view.id === `view-${tabName}` ? 'block' : 'none';
     });
 
+    // Aba Mercado não exibe os cartões de estatística/resumo do topo
+    const isMercado = tabName === 'mercado';
+    const summaryGrid = document.getElementById('summary-grid');
+    const limitAlert = document.getElementById('limit-alert-box');
+    const onboardingGuide = document.getElementById('onboarding-guide');
+    const fabBtn = document.querySelector('.fab-btn');
+    if (summaryGrid) summaryGrid.style.display = isMercado ? 'none' : '';
+    if (fabBtn) fabBtn.style.display = isMercado ? 'none' : '';
+    if (isMercado) {
+      if (limitAlert) limitAlert.style.display = 'none';
+      if (onboardingGuide) onboardingGuide.style.display = 'none';
+    } else if (this.state.monthData) {
+      this.renderLimitAlert(this.state.monthData);
+      this.renderOnboardingGuide(this.state.monthData);
+    }
+
     // Garante que a nova aba fique visível no topo ao trocar de uma aba longa
     window.scrollTo(0, 0);
 
@@ -311,6 +327,8 @@ const App = {
           }
         }, 150);
       }
+    } else if (tabName === 'mercado') {
+      if (window.Mercado) Mercado.openTab();
     } else if (tabName === 'estatisticas') {
       this.renderEstatisticas();
     } else if (tabName === 'metas') {

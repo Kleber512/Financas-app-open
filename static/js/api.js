@@ -258,5 +258,84 @@ const API = {
   },
   getConfig() {
     return this.request('/api/config');
+  },
+
+  // Aba Mercado
+  getMercados(ativosOnly = false) {
+    return this.request(`/api/mercado/mercados${ativosOnly ? '?ativos=1' : ''}`);
+  },
+  createMercado(payload) {
+    return this.request('/api/mercado/mercados', { method: 'POST', body: payload });
+  },
+  updateMercado(id, payload) {
+    return this.request(`/api/mercado/mercados/${id}`, { method: 'PUT', body: payload });
+  },
+  deleteMercado(id) {
+    return this.request(`/api/mercado/mercados/${id}`, { method: 'DELETE' });
+  },
+
+  getCategoriasItem() {
+    return this.request('/api/mercado/categorias-item');
+  },
+  createCategoriaItem(payload) {
+    return this.request('/api/mercado/categorias-item', { method: 'POST', body: payload });
+  },
+  updateCategoriaItem(id, payload) {
+    return this.request(`/api/mercado/categorias-item/${id}`, { method: 'PUT', body: payload });
+  },
+  deleteCategoriaItem(id) {
+    return this.request(`/api/mercado/categorias-item/${id}`, { method: 'DELETE' });
+  },
+
+  searchProdutosMercado(q = '', mercadoId = null) {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (mercadoId) params.set('mercado_id', String(mercadoId));
+    const qs = params.toString();
+    return this.request(`/api/mercado/produtos${qs ? '?' + qs : ''}`);
+  },
+
+  getComprasMercado(status = '') {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return this.request(`/api/mercado/compras${qs}`);
+  },
+  getCompraMercado(id) {
+    return this.request(`/api/mercado/compras/${id}`);
+  },
+  createCompraMercado(payload) {
+    return this.request('/api/mercado/compras', { method: 'POST', body: payload });
+  },
+  updateCompraMercado(id, payload) {
+    return this.request(`/api/mercado/compras/${id}`, { method: 'PUT', body: payload });
+  },
+  deleteCompraMercado(id) {
+    return this.request(`/api/mercado/compras/${id}`, { method: 'DELETE' });
+  },
+  addItemMercado(compraId, payload) {
+    return this.request(`/api/mercado/compras/${compraId}/itens`, { method: 'POST', body: payload });
+  },
+  updateItemMercado(compraId, itemId, payload) {
+    return this.request(`/api/mercado/compras/${compraId}/itens/${itemId}`, { method: 'PUT', body: payload });
+  },
+  deleteItemMercado(compraId, itemId) {
+    return this.request(`/api/mercado/compras/${compraId}/itens/${itemId}`, { method: 'DELETE' });
+  },
+  finalizarCompraMercado(compraId, pagamentos) {
+    return this.request(`/api/mercado/compras/${compraId}/finalizar`, {
+      method: 'POST',
+      body: { pagamentos }
+    });
+  },
+  usarComoListaMercado(compraId, payload) {
+    return this.request(`/api/mercado/compras/${compraId}/usar-como-lista`, {
+      method: 'POST',
+      body: payload
+    });
+  },
+  compararListaMercado(itens) {
+    return this.request('/api/mercado/lista-comparar', {
+      method: 'POST',
+      body: { itens }
+    });
   }
 };
