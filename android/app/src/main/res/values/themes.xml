@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.FinancasAberto" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="colorPrimary">#16a34a</item>
-        <item name="colorPrimaryDark">#15803d</item>
-        <item name="colorAccent">#16a34a</item>
+        <item name="colorPrimary">#6D28D9</item>
+        <item name="colorPrimaryDark">#0F0D1F</item>
+        <item name="colorAccent">#7C3AED</item>
+        <item name="android:statusBarColor">#0F0D1F</item>
+        <item name="android:navigationBarColor">#0F0D1F</item>
+        <item name="android:windowBackground">#0F0D1F</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

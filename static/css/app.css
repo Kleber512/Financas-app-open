@@ -54,29 +54,42 @@
   --shadow-lg: 0 12px 28px rgba(31, 46, 36, 0.14);
 }
 
-[data-theme="ardosia"] {
-  color-scheme: light;
-  --bg-main: #ECE9E2;
-  --bg-surface: #F8F7F4;
-  --bg-surface-alt: #E2DED5;
-  --border: #D2CEC4;
-  --text-primary: #1E2832;
-  --text-secondary: #596570;
-  --accent: #3B5B6B;
-  --accent-hover: #2D4856;
-  --accent-text: #FFFFFF;
-  --income: #3D7A68;
-  --expense: #B85D3B;
-  --warning: #B8863B;
+[data-theme="roxo"] {
+  color-scheme: dark;
+  --bg-main: #0F0D1F;
+  --bg-surface: #1A1633;
+  --bg-surface-alt: #241F45;
+  --border: rgba(167, 139, 250, 0.18);
+  --text-primary: #F3F0FF;
+  --text-secondary: #A59CC9;
+  --accent: #A78BFA;
+  --accent-hover: #C4B5FD;
+  --accent-text: #0F0D1F;
+  --income: #34D399;
+  --expense: #F87171;
+  --warning: #FBBF24;
 
-  --income-bg: rgba(61, 122, 104, 0.12);
-  --expense-bg: rgba(184, 93, 59, 0.12);
-  --warning-bg: rgba(184, 134, 59, 0.14);
-  --accent-bg: rgba(59, 91, 107, 0.12);
-  --accent-ring: rgba(59, 91, 107, 0.25);
-  --overlay-bg: rgba(30, 40, 50, 0.55);
-  --shadow: 0 2px 8px rgba(30, 40, 50, 0.06), 0 1px 3px rgba(30, 40, 50, 0.04);
-  --shadow-lg: 0 12px 28px rgba(30, 40, 50, 0.14);
+  --income-bg: rgba(52, 211, 153, 0.14);
+  --expense-bg: rgba(248, 113, 113, 0.12);
+  --warning-bg: rgba(251, 191, 36, 0.15);
+  --accent-bg: rgba(167, 139, 250, 0.12);
+  --accent-ring: rgba(167, 139, 250, 0.30);
+  --overlay-bg: rgba(10, 8, 22, 0.80);
+  --shadow: 0 6px 18px rgba(8, 6, 20, 0.38), 0 2px 6px rgba(109, 40, 217, 0.10);
+  --shadow-lg: 0 18px 40px rgba(8, 6, 20, 0.58), 0 4px 14px rgba(109, 40, 217, 0.16);
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --btn-primary-bg: linear-gradient(135deg, #6D28D9 0%, #4F46E5 100%);
+  --btn-primary-hover-bg: linear-gradient(135deg, #7C3AED 0%, #6366F1 100%);
+  --btn-primary-color: #FFFFFF;
+  --btn-primary-radius: 9999px;
+  --btn-large-radius: 9999px;
+  --card-bg-image: linear-gradient(155deg, rgba(124, 58, 237, 0.10) 0%, rgba(26, 22, 51, 0) 65%);
+  --progress-normal-bg: linear-gradient(90deg, #7C3AED 0%, #A78BFA 100%);
+  --chart-primary: #7C3AED;
+  --chart-secondary: #A78BFA;
 }
 
 [data-theme="espresso"] {
@@ -124,6 +137,13 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 16px;
+  --btn-primary-bg: var(--accent);
+  --btn-primary-hover-bg: var(--accent-hover);
+  --btn-primary-color: var(--accent-text);
+  --btn-primary-radius: var(--radius-sm);
+  --btn-large-radius: 14px;
+  --card-bg-image: none;
+  --progress-normal-bg: var(--income);
 }
 
 * {
@@ -354,6 +374,7 @@ body {
 
 .summary-card {
   background-color: var(--bg-surface);
+  background-image: var(--card-bg-image);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 14px;
@@ -407,7 +428,7 @@ body {
   border-radius: 3px;
   transition: width 0.3s ease;
 }
-.progress-bar.green { background-color: var(--income); }
+.progress-bar.green { background: var(--progress-normal-bg); }
 .progress-bar.amber { background-color: var(--warning); }
 .progress-bar.red { background-color: var(--expense); }
 
@@ -611,11 +632,12 @@ body {
 }
 
 .btn-primary {
-  background-color: var(--accent);
-  color: var(--accent-text);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-color);
+  border-radius: var(--btn-primary-radius);
 }
 .btn-primary:hover {
-  background-color: var(--accent-hover);
+  background: var(--btn-primary-hover-bg);
 }
 
 .btn-secondary {
@@ -1244,9 +1266,9 @@ select.form-control {
   font-size: 17px;
   font-weight: 700;
   letter-spacing: 0.5px;
-  border-radius: 14px;
-  background: var(--accent);
-  color: var(--accent-text);
+  border-radius: var(--btn-large-radius);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-color);
   border: none;
   box-shadow: var(--shadow);
   margin-top: 8px;
@@ -1258,7 +1280,7 @@ select.form-control {
   transition: background-color 180ms ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 .btn-save-large:hover {
-  background: var(--accent-hover);
+  background: var(--btn-primary-hover-bg);
 }
 .btn-save-large:active {
   transform: scale(0.97);

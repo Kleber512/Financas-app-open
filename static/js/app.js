@@ -150,7 +150,7 @@ const App = {
   },
 
   formatDate(dateStr) {
-    if (!dateStr) return '<span style="color: #94a3b8; font-style: italic;">Sem data</span>';
+    if (!dateStr) return '<span style="color: var(--text-secondary); font-style: italic;">Sem data</span>';
     const parts = dateStr.split('-');
     if (parts.length === 3) {
       return `${parts[2]}/${parts[1]}/${parts[0]}`;

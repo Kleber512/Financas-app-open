@@ -18,16 +18,16 @@
       },
       metaThemeColor: '#F6F7F2',
     },
-    ardosia: {
-      id: 'ardosia',
-      name: 'Ardósia',
-      subtitle: 'Claro Executivo',
+    roxo: {
+      id: 'roxo',
+      name: 'Roxo',
+      subtitle: 'Escuro Fintech',
       swatches: {
-        bg: '#ECE9E2',
-        surface: '#F8F7F4',
-        accent: '#3B5B6B',
+        bg: '#0F0D1F',
+        surface: '#1A1633',
+        accent: '#7C3AED',
       },
-      metaThemeColor: '#ECE9E2',
+      metaThemeColor: '#0F0D1F',
     },
     glacial: {
       id: 'glacial',
@@ -53,16 +53,32 @@
     },
   };
 
+  const LEGACY_ALIASES = {
+    ardosia: 'roxo',
+  };
+
+  function resolveThemeId(themeId) {
+    if (!themeId) return DEFAULT_THEME;
+    const mapped = LEGACY_ALIASES[themeId] || themeId;
+    return THEMES[mapped] ? mapped : DEFAULT_THEME;
+  }
+
   function getSavedTheme() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved && THEMES[saved]) return saved;
+      if (saved) {
+        const resolved = resolveThemeId(saved);
+        if (saved in LEGACY_ALIASES) {
+          localStorage.setItem(STORAGE_KEY, resolved);
+        }
+        return resolved;
+      }
     } catch (_) {}
     return DEFAULT_THEME;
   }
 
   function applyTheme(themeId, persist = true) {
-    const id = THEMES[themeId] ? themeId : DEFAULT_THEME;
+    const id = resolveThemeId(themeId);
     document.documentElement.setAttribute('data-theme', id);
 
     const meta = document.querySelector('meta[name="theme-color"]');

@@ -133,6 +133,7 @@ class MainActivity : AppCompatActivity() {
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
 
+        webView.setBackgroundColor(0xFF0F0D1F.toInt())
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

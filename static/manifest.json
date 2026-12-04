@@ -4,8 +4,8 @@
   "description": "Controle financeiro pessoal completo 100% privado e offline",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#111A2C",
-  "theme_color": "#111A2C",
+  "background_color": "#0F0D1F",
+  "theme_color": "#0F0D1F",
   "orientation": "portrait-primary",
   "icons": [
     {

@@ -1305,9 +1305,9 @@ def run_tests():
         assert 'Baixar backup agora' in idx_html
         with open(os.path.join(repo_dir, 'static', 'service-worker.js'), 'r', encoding='utf-8') as f:
             sw_txt = f.read()
-        assert 'openkofre-v4' in sw_txt
+        assert 'openkofre-v5' in sw_txt
 
-        print("✓ Teste 42: Exclusão de todos os tipos de lançamento, parcela única vs. grupo, 404 e SW v3 validados.")
+        print("✓ Teste 42: Exclusão de todos os tipos de lançamento, parcela única vs. grupo, 404 e SW v5 validados.")
 
         # 43. Backup -> Apagar dados -> Restaurar -> Conferir totais idênticos + Docs
         _, mes_antes = _api_call('/api/mes/2026-12')
@@ -1661,11 +1661,11 @@ def run_tests():
         finally:
             shutil.rmtree(android_files_dir, ignore_errors=True)
 
-        # Verificar configurações do APK, SW v4, Back, teclado e docs
+        # Verificar configurações do APK, SW v5, Back, teclado e docs
         with open(os.path.join(repo_dir, 'android', 'app', 'build.gradle.kts'), 'r', encoding='utf-8') as f:
             gradle_txt = f.read()
         assert 'include("server.py", "reports.py", "static/**")' in gradle_txt
-        assert 'versionCode = 5' in gradle_txt and 'versionName = "1.0.4"' in gradle_txt
+        assert 'versionCode = 6' in gradle_txt and 'versionName = "1.0.5"' in gradle_txt
 
         with open(os.path.join(repo_dir, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'r', encoding='utf-8') as f:
             manifest_txt = f.read()
@@ -1678,7 +1678,7 @@ def run_tests():
 
         with open(os.path.join(repo_dir, 'static', 'service-worker.js'), 'r', encoding='utf-8') as f:
             sw_txt = f.read()
-        assert 'openkofre-v4' in sw_txt and '/js/mercado.js' in sw_txt and '/js/themes.js' in sw_txt and 'ignoreSearch' in sw_txt
+        assert 'openkofre-v5' in sw_txt and '/js/mercado.js' in sw_txt and '/js/themes.js' in sw_txt and 'ignoreSearch' in sw_txt
 
         with open(os.path.join(repo_dir, 'static', 'js', 'app.js'), 'r', encoding='utf-8') as f:
             app_js_txt = f.read()
@@ -1692,10 +1692,44 @@ def run_tests():
             readme_txt = f.read()
         assert 'Aba Mercado' in readme_txt and 'APK' in readme_txt
 
-        print("✓ Teste 47: APK Fase 3 (reinício embarcado, sessão/setup/rascunho, static/SW v4, Back, adjustResize, backup/restore e docs) validado.")
+        print("✓ Teste 47: APK Fase 3 (reinício embarcado, sessão/setup/rascunho, static/SW v5, Back, adjustResize, backup/restore e docs) validado.")
+
+        # 48. Tema Roxo, remoção do Ardósia e migração automática
+        with open(os.path.join(repo_dir, 'static', 'css', 'app.css'), 'r', encoding='utf-8') as f:
+            css_txt = f.read()
+        assert '[data-theme="roxo"]' in css_txt
+        assert '[data-theme="ardosia"]' not in css_txt
+        assert '[data-theme="glacial"]' in css_txt
+        assert '[data-theme="botanico"]' in css_txt
+        assert '[data-theme="espresso"]' in css_txt
+
+        with open(os.path.join(repo_dir, 'static', 'js', 'themes.js'), 'r', encoding='utf-8') as f:
+            themes_js = f.read()
+        assert "id: 'roxo'" in themes_js and "name: 'Roxo'" in themes_js
+        assert "ardosia: 'roxo'" in themes_js
+        assert "name: 'Ardósia'" not in themes_js
+
+        with open(os.path.join(repo_dir, 'static', 'index.html'), 'r', encoding='utf-8') as f:
+            index_txt = f.read()
+        assert "if (t === 'ardosia')" in index_txt
+        assert "roxo: '#0F0D1F'" in index_txt
+
+        with open(os.path.join(repo_dir, 'static', 'manifest.json'), 'r', encoding='utf-8') as f:
+            mf_json = json.load(f)
+        assert mf_json['background_color'] == '#0F0D1F' and mf_json['theme_color'] == '#0F0D1F'
+
+        with open(os.path.join(repo_dir, 'android', 'app', 'src', 'main', 'res', 'values', 'themes.xml'), 'r', encoding='utf-8') as f:
+            android_themes = f.read()
+        assert '#6D28D9' in android_themes and '#0F0D1F' in android_themes
+
+        with open(os.path.join(repo_dir, 'android', 'app', 'src', 'main', 'res', 'layout', 'activity_main.xml'), 'r', encoding='utf-8') as f:
+            act_main = f.read()
+        assert '#0F0D1F' in act_main and '#F3F0FF' in act_main
+
+        print("✓ Teste 48: Tema Roxo, remoção do Ardósia, migração automática e cores Android/PWA validados.")
 
         print("\n======================================================================")
-        print("TODOS OS 47 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
+        print("TODOS OS 48 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
         print("  → 18 testes básicos e de segurança")
         print("  → 8 testes restaurados (Fatura PDF, PDF/XLSX do mês, Lembretes, Backup, PBKDF2)")
         print("  → 21 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1-3, Exclusão/Grupo, Backup/Restore, Seed Idempotente, Isolamento .env)")

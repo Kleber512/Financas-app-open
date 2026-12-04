@@ -135,6 +135,14 @@ jobs:
           body: |
             ## 📱 OpenKofre v${{ steps.version.outputs.name }}
 
+            > ⚠️ **Antes de atualizar: Ajustes > Baixar Backup (JSON)**
+
+            **Novidades desta versão:**
+            - 🛍️ **Aba Mercado:** rascunho de compras, pagamento dividido e comparação de preços entre mercados.
+            - 🗑️ **Correção:** apagar lançamentos corrigido.
+            - 🎨 **Visual:** novo tema Roxo (escuro fintech).
+            - 💾 **Segurança:** guia de backup integrado.
+
             **Como instalar / atualizar:**
             1. Baixe o arquivo `OpenKofre-${{ steps.version.outputs.name }}.apk` abaixo.
             2. Abra o arquivo no celular Android e instale.

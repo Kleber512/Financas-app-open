@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#111A2C">
+  <meta name="theme-color" content="#0F0D1F">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="OpenKofre">
@@ -15,7 +15,11 @@
     (function () {
       try {
         var t = localStorage.getItem('mf_theme');
-        var valid = { botanico: '#F6F7F2', ardosia: '#ECE9E2', glacial: '#111A2C', espresso: '#1C130E' };
+        if (t === 'ardosia') {
+          t = 'roxo';
+          localStorage.setItem('mf_theme', 'roxo');
+        }
+        var valid = { botanico: '#F6F7F2', roxo: '#0F0D1F', glacial: '#111A2C', espresso: '#1C130E' };
         var id = (t && valid[t]) ? t : 'glacial';
         document.documentElement.setAttribute('data-theme', id);
         var m = document.querySelector('meta[name="theme-color"]');

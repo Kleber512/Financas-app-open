@@ -16,6 +16,8 @@ const Charts = {
       textSecondary: get('--text-secondary', '#97A8C2'),
       accent: get('--accent', '#7DA6D6'),
       accentHover: get('--accent-hover', '#94B9E3'),
+      chartPrimary: get('--chart-primary', '') || get('--accent', '#7DA6D6'),
+      chartSecondary: get('--chart-secondary', '') || get('--accent-hover', '#94B9E3'),
       income: get('--income', '#4CC38A'),
       expense: get('--expense', '#E06C75'),
       warning: get('--warning', '#E5B567'),
@@ -274,15 +276,15 @@ const Charts = {
       ctx.closePath();
 
       const grad = ctx.createLinearGradient(0, padding, 0, height - padding);
-      grad.addColorStop(0, this.hexToRgba(t.accent, 0.35));
-      grad.addColorStop(1, this.hexToRgba(t.accent, 0.0));
+      grad.addColorStop(0, this.hexToRgba(t.chartPrimary, 0.35));
+      grad.addColorStop(1, this.hexToRgba(t.chartPrimary, 0.0));
       ctx.fillStyle = grad;
       ctx.fill();
     }
 
     // Draw Line
     ctx.beginPath();
-    ctx.strokeStyle = t.accent;
+    ctx.strokeStyle = t.chartPrimary;
     ctx.lineWidth = 2.5;
     points.forEach((p, idx) => {
       if (idx === 0) ctx.moveTo(p.x, p.y);
@@ -294,7 +296,7 @@ const Charts = {
     points.forEach(p => {
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = t.accent;
+      ctx.fillStyle = t.chartPrimary;
       ctx.fill();
       ctx.strokeStyle = t.bgSurface;
       ctx.lineWidth = 2;
@@ -348,7 +350,7 @@ const Charts = {
       // Bar
       ctx.beginPath();
       ctx.roundRect(x, y, barWidth, bHeight, [6, 6, 0, 0]);
-      ctx.fillStyle = idx === data.length - 1 ? t.accent : t.accentHover;
+      ctx.fillStyle = idx === data.length - 1 ? t.chartPrimary : t.chartSecondary;
       ctx.fill();
 
       // Value label
