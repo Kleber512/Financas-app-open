@@ -1,5 +1,6 @@
 import os
 import sys
+import re
 import json
 import urllib.request
 import urllib.error
@@ -1425,7 +1426,7 @@ def run_tests():
 
         with open(os.path.join(repo_dir, 'PLANO-ANDROID.md'), 'r', encoding='utf-8') as f:
             plano_txt = f.read()
-        assert '/home/kleber' not in plano_txt.lower()
+        assert not re.search(r'/home/[a-zA-Z0-9._-]+', plano_txt), "PLANO-ANDROID.md não deve conter caminhos /home/<usuario>"
 
         with open(os.path.join(repo_dir, '.gitignore'), 'r', encoding='utf-8') as f:
             gi_txt = f.read()
@@ -1728,8 +1729,142 @@ def run_tests():
 
         print("✓ Teste 48: Tema Roxo, remoção do Ardósia, migração automática e cores Android/PWA validados.")
 
+        # 49. .env.example sem ADMIN_EMAIL ativo, rejeição de setup com ADMIN_EMAIL divergente e aviso de inicialização
+        with open(os.path.join(repo_dir, '.env.example'), 'r', encoding='utf-8') as f:
+            env_ex_lines = f.read().splitlines()
+        active_admin_lines = [
+            ln for ln in env_ex_lines
+            if ln.strip() and not ln.strip().startswith('#') and ln.strip().split('=', 1)[0].strip() == 'ADMIN_EMAIL'
+        ]
+        assert not active_admin_lines, f".env.example não deve ter linha ADMIN_EMAIL ativa: {active_admin_lines}"
+        assert any('# ADMIN_EMAIL=' in ln for ln in env_ex_lines), ".env.example deve conter exemplo comentado '# ADMIN_EMAIL='"
+
+        # 49b. Setup com ADMIN_EMAIL divergente no ambiente → HTTP 400; case-insensitive igual → HTTP 200
+        mismatch_db = os.path.join(tempfile.gettempdir(), f'test_admin_mismatch_{os.getpid()}.db')
+        mismatch_env_file = os.path.join(tempfile.gettempdir(), f'test_admin_mismatch_{os.getpid()}.env')
+        for _p in (mismatch_db, mismatch_env_file):
+            if os.path.exists(_p):
+                os.remove(_p)
+        mismatch_port = int(os.environ.get('PORT', '8001'))
+        mismatch_env = os.environ.copy()
+        mismatch_env.update({
+            'PORT': str(mismatch_port),
+            'HOST': '127.0.0.1',
+            'DB_PATH': mismatch_db,
+            'ENV_FILE': mismatch_env_file,
+            'ADMIN_EMAIL': 'forcado@example.com',
+            'APP_SECRET': '',
+        })
+        mismatch_env.pop('DEMO_MODE', None)
+        mismatch_proc = subprocess.Popen(
+            [sys.executable, '-u', os.path.join(repo_dir, 'server.py')],
+            env=mismatch_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            mismatch_base = f"http://127.0.0.1:{mismatch_port}"
+            setup_code_m = None
+            startup_lines = []
+            deadline = time.time() + 8
+            while time.time() < deadline:
+                line = mismatch_proc.stdout.readline()
+                if not line:
+                    if mismatch_proc.poll() is not None:
+                        break
+                    time.sleep(0.05)
+                    continue
+                startup_lines.append(line)
+                if 'Servidor Finanças Pessoais Abertas rodando' in line:
+                    break
+            for idx, ln in enumerate(startup_lines):
+                if 'CÓDIGO DE CONFIGURAÇÃO INICIAL' in ln and idx + 1 < len(startup_lines):
+                    setup_code_m = startup_lines[idx + 1].strip()
+                    break
+            assert setup_code_m, f"Código de setup não encontrado na saída: {''.join(startup_lines)}"
+
+            # E-mail diferente → 400
+            bad_m_req = urllib.request.Request(
+                f"{mismatch_base}/api/setup/init",
+                data=json.dumps({
+                    'setup_code': setup_code_m,
+                    'email': 'outro@example.com',
+                    'password': TEST_PASSWORD,
+                }).encode('utf-8'),
+                headers={'Content-Type': 'application/json'},
+                method='POST',
+            )
+            try:
+                urllib.request.urlopen(bad_m_req)
+                assert False, "Setup deveria falhar (400) quando ADMIN_EMAIL != email informado"
+            except urllib.error.HTTPError as e:
+                assert e.code == 400, f"Esperado 400, obtido {e.code}"
+                err_body = json.loads(e.read().decode('utf-8'))
+                assert 'ADMIN_EMAIL' in err_body.get('error', '') and '.env' in err_body.get('error', '')
+
+            # Mesmo e-mail (case-insensitive) → 200
+            ok_m_req = urllib.request.Request(
+                f"{mismatch_base}/api/setup/init",
+                data=json.dumps({
+                    'setup_code': setup_code_m,
+                    'email': 'Forcado@Example.com',
+                    'password': TEST_PASSWORD,
+                }).encode('utf-8'),
+                headers={'Content-Type': 'application/json'},
+                method='POST',
+            )
+            with urllib.request.urlopen(ok_m_req) as r:
+                assert r.status == 200
+        finally:
+            mismatch_proc.terminate()
+            try:
+                mismatch_proc.wait(timeout=5)
+            except Exception:
+                mismatch_proc.kill()
+
+        # 49c. Inicialização com banco já configurado e ADMIN_EMAIL divergente → imprime aviso sem vazar senha
+        conn_m = sqlite3.connect(mismatch_db)
+        conn_m.execute("UPDATE config SET value = 'banco@example.com' WHERE key = 'admin_email'")
+        conn_m.commit()
+        conn_m.close()
+        warn_proc = subprocess.Popen(
+            [sys.executable, '-u', os.path.join(repo_dir, 'server.py')],
+            env=mismatch_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            warn_lines = []
+            deadline = time.time() + 8
+            while time.time() < deadline:
+                line = warn_proc.stdout.readline()
+                if not line:
+                    if warn_proc.poll() is not None:
+                        break
+                    time.sleep(0.05)
+                    continue
+                warn_lines.append(line)
+                if 'Servidor Finanças Pessoais Abertas rodando' in line:
+                    break
+            warn_out = ''.join(warn_lines)
+            assert '[Aviso]' in warn_out and 'ADMIN_EMAIL' in warn_out, f"Aviso esperado na inicialização, obtido:\n{warn_out}"
+            assert TEST_PASSWORD not in warn_out, "Aviso não pode imprimir senhas!"
+        finally:
+            warn_proc.terminate()
+            try:
+                warn_proc.wait(timeout=5)
+            except Exception:
+                warn_proc.kill()
+            for _p in (mismatch_db, mismatch_env_file):
+                if os.path.exists(_p):
+                    os.remove(_p)
+
+        print("✓ Teste 49: .env.example seguro, bloqueio de setup com ADMIN_EMAIL divergente e aviso na inicialização validados.")
+
         print("\n======================================================================")
-        print("TODOS OS 48 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
+        print("TODOS OS 49 TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO ABSOLUTO!")
         print("  → 18 testes básicos e de segurança")
         print("  → 8 testes restaurados (Fatura PDF, PDF/XLSX do mês, Lembretes, Backup, PBKDF2)")
         print("  → 21 novos testes (Formas, Contas Fixas, Compras Futuras, Setup, HOST, XSS, Demo, Meses, Moeda/Guia, E-mail, Aba Mercado Fase 1-3, Exclusão/Grupo, Backup/Restore, Seed Idempotente, Isolamento .env)")

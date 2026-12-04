@@ -19,7 +19,7 @@
     <img src="https://img.shields.io/badge/Plataformas-Android%20%7C%20Web%2FPWA-6d28d9" alt="Plataformas: Android e Web/PWA">
   </a>
   <a href="https://github.com/Kleber512/Financas-app-open">
-    <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white" alt="Python 3.10+">
+    <img src="https://img.shields.io/badge/Python-3.9%2B-3776ab?logo=python&logoColor=white" alt="Python 3.9+">
   </a>
 </p>
 
@@ -69,11 +69,11 @@ Todas as imagens abaixo foram capturadas no modo demonstração (`python3 server
   - pagamento dividido entre mais de uma forma de pagamento (com suporte a parcelamento no crédito);
   - comparação de preços entre mercados a partir dos últimos valores registrados;
   - reutilização de uma compra anterior como lista para uma nova compra.
-- **Estatísticas:** gráficos de distribuição por categoria, gastos por forma de pagamento, gastos diários, comparativo entre meses e ranking de categorias.
+- **Estatísticas:** gráficos de distribuição por categoria, gastos por forma de pagamento, gastos diários e comparativo entre meses, além de tabela de ranking de categorias com ticket médio.
 - **Limites por categoria e limite mensal:** acompanhamento visual do orçamento do mês e por categoria.
 - **Reserva e dívidas:** controle de reserva de emergência e acompanhamento de quitação de dívidas.
 - **Relatórios e planilhas:** exportação da fatura do cartão em PDF, relatório completo do mês em PDF e planilha do mês em XLSX com fórmulas.
-- **Backup e restauração:** exportação e importação em JSON ou banco SQLite (`.db`), além de rotação automática diária em `backups/` no servidor.
+- **Backup e restauração:** exportação em JSON ou banco SQLite (`.db`); a restauração pela tela usa o arquivo JSON, e o arquivo `.db` se restaura copiando-o para a pasta do servidor (conforme [docs/BACKUP-E-RESTAURACAO.md](docs/BACKUP-E-RESTAURACAO.md)), além de rotação automática diária em `backups/`.
 
 ---
 
@@ -106,7 +106,7 @@ Mais detalhes em [docs/BACKUP-E-RESTAURACAO.md](docs/BACKUP-E-RESTAURACAO.md).
 
 ### Requisitos
 
-- Python 3.10 ou superior (`python3`, `venv`, `pip`)
+- Python 3.9 ou superior (`python3`, `venv`, `pip`)
 - Git (para clonar o repositório)
 
 ### Instalação
@@ -139,6 +139,14 @@ O terminal exibe o e-mail e a senha temporários de demonstração. Nenhum dado 
 3. Acesse `http://127.0.0.1:8000` no navegador.
 4. Preencha o código exibido no terminal, seu e-mail, uma senha (mínimo de 12 caracteres), moeda e valores opcionais de renda/limite.
 5. Após finalizar, o código é invalidado permanentemente.
+
+### Não consigo entrar
+
+Se aparecer *"E-mail ou senha incorretos"* mesmo com os dados certos, confira as causas mais comuns:
+
+- **`ADMIN_EMAIL` no `.env` diferente do e-mail do cadastro:** quando `ADMIN_EMAIL` está ativa no `.env` (ou no ambiente), ela tem prioridade sobre o e-mail salvo no banco. Comente ou remova a linha `ADMIN_EMAIL` no `.env` (ou ajuste para o mesmo e-mail usado no cadastro) e reinicie o servidor.
+- **Bloqueio de 15 minutos após 5 tentativas:** após 5 tentativas consecutivas inválidas, o login é bloqueado temporariamente por 15 minutos para o IP. Aguarde o prazo expirar antes de tentar novamente.
+- **Navegador com senha ou cache antigos:** o preenchimento automático ou o cache do navegador pode estar enviando uma credencial antiga. Teste em uma **janela anônima** ou limpe os dados do site.
 
 ### Liberar acesso na rede de casa (`HOST`)
 

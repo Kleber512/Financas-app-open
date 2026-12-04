@@ -2307,6 +2307,16 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             setup_limite = float(body.get('limite_mensal', 0.0) or 0.0)
             if not setup_email or '@' not in setup_email:
                 return self.send_json({'error': 'E-mail inválido.'}, 400)
+            if not is_demo_mode():
+                env_admin_email = (os.environ.get('ADMIN_EMAIL') or '').strip()
+                if env_admin_email and env_admin_email.lower() != setup_email.lower():
+                    return self.send_json({
+                        'error': (
+                            f"A variável ADMIN_EMAIL no arquivo .env (ou no ambiente) está definida como '{env_admin_email}', "
+                            f"que é diferente do e-mail informado ('{setup_email}'). "
+                            "Remova ou comente a linha ADMIN_EMAIL no .env, ou informe o mesmo e-mail no cadastro."
+                        )
+                    }, 400)
             if not setup_pass or len(setup_pass) < 12:
                 return self.send_json({'error': 'A senha deve ter pelo menos 12 caracteres.'}, 400)
             pwd_hash, salt = hash_password(setup_pass)
@@ -3844,6 +3854,26 @@ def seed_demo_data():
 
     return demo_email, demo_pass
 
+def check_admin_email_env_mismatch():
+    """Avisa no terminal se ADMIN_EMAIL do ambiente difere do admin_email salvo no banco."""
+    if is_demo_mode():
+        return
+    env_admin = (os.environ.get('ADMIN_EMAIL') or '').strip()
+    if not env_admin:
+        return
+    conn = get_db()
+    c = conn.cursor()
+    c.execute("SELECT value FROM config WHERE key = 'admin_email'")
+    row = c.fetchone()
+    conn.close()
+    db_admin = (row['value'] or '').strip() if row else ''
+    if db_admin and db_admin.lower() != env_admin.lower():
+        print(
+            f"[Aviso] ADMIN_EMAIL do ambiente ({env_admin}) difere do admin_email salvo no banco ({db_admin}). "
+            "O login usará o e-mail do ambiente."
+        )
+
+
 def main():
     global DB_PATH, APP_SECRET
     is_demo = is_demo_mode()
@@ -3870,6 +3900,7 @@ def main():
         init_db()
         seed_initial_data()
         perform_daily_backup()
+        check_admin_email_env_mismatch()
         if not is_setup_complete():
             code = ensure_setup_code()
             print("-" * 60)
